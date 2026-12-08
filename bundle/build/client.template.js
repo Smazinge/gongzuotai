@@ -1,0 +1,668 @@
+/**
+ * 工作台 · 月度排期（React 重写）
+ *
+ * 界面按「月度排期台」原页面复刻：同一套 class 名、同一份 CSS（构建时抽取并加
+ * `.gzt-root` 作用域前缀），只把 DOM 操作换成 React 状态，把 localStorage 换成
+ * 宿主侧本机 JSON 文件。
+ *
+ * 算法（农历/节气/节日/工作日/自动排期）原样搬自原源码，未改逻辑。
+ * 数据只存本机，不跨设备。
+ */
+
+window.__ModuleLoader__.load({
+  id: 'dsh-gongzuotai',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+    const { useState, useEffect, useCallback, useMemo, useRef } = React
+
+    const NS = 'dsh-gongzuotai'
+    const PANEL_ID = 'gongzuotai'
+    const LS_KEY = 'dsh_gongzuotai_items_v1'
+
+    /** 原页面样式，构建时注入（已加作用域前缀）。 */
+    const GZT_CSS = __GZT_CSS__
+
+    /* ======================= 算法（原样搬用） ======================= */
+__GZT_ALGO__
+
+    /* ======================= 常量 ======================= */
+    const TYPES = [
+      { name: '招聘海报', tab: 'zp', color: '#3b6ef6' },
+      { name: '加盟海报', tab: 'jm', color: '#7a5af8' },
+      { name: '节日节气', tab: 'jr', color: '#f79009' },
+      { name: '活动', tab: 'hd', color: '#d92d20' },
+      { name: '视频', tab: 'sp', color: '#06aed4' },
+      { name: '会议', tab: 'hy', color: '#12b76a' },
+      { name: '世家商务会', tab: 'sj', color: '#0e7490' },
+      { name: '住德店东会', tab: 'zd', color: '#9a3412' },
+      { name: '过年物料', tab: 'gn', color: '#be123c' }
+    ]
+    const TYPE_COLOR = { 其他: '#98a2b3' }
+    TYPES.forEach(function (t) { TYPE_COLOR[t.name] = t.color })
+
+    const STATUSES = ['待策划', '制作中', '已交付']
+    const WEEK = ['一', '二', '三', '四', '五', '六', '日']
+
+    /* ======================= 图标（内联 SVG） ======================= */
+    function Icon(props) {
+      const name = props.name
+      const kids = []
+      if (name === 'cal') {
+        kids.push(h('rect', { key: 'r', x: 3, y: 4.5, width: 18, height: 16.5, rx: 3, fill: 'none', stroke: 'currentColor', strokeWidth: 1.8 }))
+        kids.push(h('path', { key: 'p', d: 'M8 3v3.5M16 3v3.5M3 9.5h18', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' }))
+        ;[[8.5, 13.5], [12, 13.5], [15.5, 13.5], [8.5, 17], [12, 17]].forEach(function (c, i) {
+          kids.push(h('circle', { key: 'c' + i, cx: c[0], cy: c[1], r: 1.1, fill: 'currentColor' }))
+        })
+      } else if (name === 'clock') {
+        kids.push(h('circle', { key: 'c', cx: 12, cy: 12, r: 9, fill: 'none', stroke: 'currentColor', strokeWidth: 1.8 }))
+        kids.push(h('path', { key: 'p', d: 'M12 7.5V12l3 1.8', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' }))
+      } else if (name === 'chart') {
+        kids.push(h('path', { key: 'a', d: 'M4 19V5M4 19h16', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' }))
+        kids.push(h('rect', { key: 'b1', x: 7.5, y: 12, width: 3, height: 7, rx: 1, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6 }))
+        kids.push(h('rect', { key: 'b2', x: 13, y: 8, width: 3, height: 11, rx: 1, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6 }))
+        kids.push(h('rect', { key: 'b3', x: 18.5, y: 14, width: 2.5, height: 5, rx: 1, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6 }))
+      } else if (name === 'spark') {
+        kids.push(h('path', { key: 'a', d: 'M12 2.8l1.6 3.2 3.5.5-2.5 2.5.6 3.5L12 10.9l-3.2 1.6.6-3.5L6.9 6.5l3.5-.5z', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinejoin: 'round' }))
+        kids.push(h('path', { key: 'b', d: 'M5 17.5h5M5 21h9', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round' }))
+        kids.push(h('circle', { key: 'c', cx: 18, cy: 19, r: 2.4, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6 }))
+      } else {
+        kids.push(h('path', { key: 'a', d: 'M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' }))
+      }
+      return h('svg', { className: props.className || 'icon', viewBox: '0 0 24 24', fill: 'none' }, kids)
+    }
+
+    function ArrowBtn(props) {
+      return h('button', { className: 'navbtn', 'aria-label': props.label, onClick: props.onClick },
+        h('svg', { viewBox: '0 0 24 24', fill: 'none' },
+          h('path', {
+            d: props.dir === 'l' ? 'M14.5 6l-6 6 6 6' : 'M9.5 6l6 6-6 6',
+            stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round'
+          })))
+    }
+
+    function TodayBtn(props) {
+      return h('button', { className: 'navbtn', 'aria-label': '回到本月', onClick: props.onClick },
+        h('svg', { viewBox: '0 0 24 24', fill: 'none' },
+          h('circle', { cx: 12, cy: 12, r: 3.2, stroke: 'currentColor', strokeWidth: 1.8 }),
+          h('circle', { cx: 12, cy: 12, r: 8.5, stroke: 'currentColor', strokeWidth: 1.5, strokeDasharray: '2 3' })))
+    }
+
+    function CardHead(props) {
+      return h('div', { className: 'card-h' },
+        props.icon || null,
+        h('h2', null, props.title),
+        props.sub ? h('span', { className: 'sub' }, props.sub) : null)
+    }
+
+    /* ======================= 本机存储 ======================= */
+    function loadLocal() {
+      try { return JSON.parse(localStorage.getItem(LS_KEY) || '[]') } catch (_e) { return [] }
+    }
+    function saveLocal(items) {
+      try { localStorage.setItem(LS_KEY, JSON.stringify(items)) } catch (_e) { /* ignore */ }
+    }
+    async function loadItems() {
+      try {
+        const res = await fetch('/dsh-gongzuotai/data', { cache: 'no-store' })
+        if (res.ok) {
+          const body = await res.json()
+          if (body && Array.isArray(body.items)) return { items: body.items, where: 'file' }
+        }
+      } catch (_e) { /* 退回本机 */ }
+      return { items: loadLocal(), where: 'local' }
+    }
+    async function saveItems(items) {
+      saveLocal(items)
+      try {
+        const res = await fetch('/dsh-gongzuotai/data', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ items })
+        })
+        return res.ok ? 'file' : 'local'
+      } catch (_e) {
+        return 'local'
+      }
+    }
+
+    function todayStr() { return fmtDate(new Date()) }
+    function uid() { return 'it_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }
+    function typeOf(it) { return it.type || '其他' }
+    function isDone(it) { return it.status === '已交付' }
+
+    /* ======================= 页面 ======================= */
+    function Workbench() {
+      const now = new Date()
+      const [items, setItems] = useState([])
+      const [where, setWhere] = useState('')
+      const [loading, setLoading] = useState(true)
+      const [viewY, setViewY] = useState(now.getFullYear())
+      const [viewM, setViewM] = useState(now.getMonth() + 1)
+      const [selDate, setSelDate] = useState('')
+      const [scope, setScope] = useState('day')
+      const [typeFilter, setTypeFilter] = useState('')
+      const [tab, setTab] = useState('overview')
+      const [autoY, setAutoY] = useState(now.getFullYear())
+      const [autoM, setAutoM] = useState(now.getMonth() + 1)
+      const [cfg, setCfg] = useState({ 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 视频: 1, 会议: 1 })
+      const [preview, setPreview] = useState([])
+      const [toast, setToast] = useState('')
+      const [form, setForm] = useState({ name: '', type: '', date: '', status: '待策划', mat: '', note: '', owner: '' })
+      const timer = useRef(null)
+
+      const showToast = useCallback(function (msg) {
+        setToast(msg)
+        if (timer.current) clearTimeout(timer.current)
+        timer.current = setTimeout(function () { setToast('') }, 2200)
+      }, [])
+
+      const refresh = useCallback(async function () {
+        const r = await loadItems()
+        setItems(r.items)
+        setWhere(r.where)
+        setLoading(false)
+      }, [])
+
+      useEffect(function () { refresh() }, [refresh])
+      useEffect(function () { return function () { if (timer.current) clearTimeout(timer.current) } }, [])
+
+      const commit = useCallback(async function (next) {
+        setItems(next)
+        const w = await saveItems(next)
+        setWhere(w)
+      }, [])
+
+      const monthKey = ymKey(viewY, viewM)
+      const monthItems = useMemo(function () {
+        return items.filter(function (i) { return String(i.date || '').indexOf(monthKey) === 0 })
+          .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0 })
+      }, [items, monthKey])
+
+      const todayList = useMemo(function () {
+        const today = todayStr()
+        return items.filter(function (i) { return !isDone(i) && String(i.date || '') <= today })
+          .sort(function (a, b) { return a.date < b.date ? -1 : 1 })
+      }, [items])
+
+      const fests = useMemo(function () { return festOfMonth(viewY, viewM) }, [viewY, viewM])
+
+      const scoped = useMemo(function () {
+        let list = monthItems
+        if (scope === 'day' && selDate) list = list.filter(function (i) { return i.date === selDate })
+        if (scope === 'undone') list = list.filter(function (i) { return !isDone(i) })
+        if (typeFilter) list = list.filter(function (i) { return typeOf(i) === typeFilter })
+        return list
+      }, [monthItems, scope, selDate, typeFilter])
+
+      const counts = {}
+      monthItems.forEach(function (i) { const t = typeOf(i); counts[t] = (counts[t] || 0) + 1 })
+
+      function shiftMonth(d) {
+        let m = viewM + d, y = viewY
+        if (m < 1) { m = 12; y -= 1 }
+        if (m > 12) { m = 1; y += 1 }
+        setViewY(y); setViewM(m); setSelDate('')
+      }
+      function toggleDone(it) {
+        commit(items.map(function (i) {
+          return i.id === it.id ? Object.assign({}, i, { status: isDone(i) ? '待策划' : '已交付' }) : i
+        }))
+      }
+      function removeItem(it) {
+        commit(items.filter(function (i) { return i.id !== it.id }))
+        showToast('已删除：' + it.name)
+      }
+      function addItem() {
+        if (!form.name.trim()) { showToast('先填事项名称'); return }
+        if (!form.type) { showToast('先选类型'); return }
+        if (!form.date) { showToast('先选计划日期'); return }
+        const rec = Object.assign({}, form, { id: uid(), name: form.name.trim() })
+        commit(items.concat([rec]))
+        showToast('已加入排期：' + rec.name)
+        setForm({ name: '', type: form.type, date: form.date, status: '待策划', mat: '', note: '', owner: '' })
+      }
+      function applyPreview() {
+        const exist = {}
+        items.forEach(function (i) { exist[i.date + '|' + i.name] = 1 })
+        const added = []
+        preview.forEach(function (p) {
+          const k = p.date + '|' + p.name
+          if (exist[k]) return
+          exist[k] = 1
+          added.push({ id: uid(), name: p.name, type: p.type, date: p.date, status: '待策划', mat: p.mat || '', note: p.note || '' })
+        })
+        commit(items.concat(added))
+        setPreview([])
+        showToast('已加入 ' + added.length + ' 条排期')
+      }
+      function exportJson() {
+        try {
+          const blob = new Blob([JSON.stringify({ items: items }, null, 2)], { type: 'application/json' })
+          const a = document.createElement('a')
+          a.href = URL.createObjectURL(blob)
+          a.download = '月度排期备份-' + todayStr() + '.json'
+          a.click()
+          URL.revokeObjectURL(a.href)
+          showToast('已导出 JSON 备份')
+        } catch (_e) { showToast('导出失败') }
+      }
+      function clearAll() {
+        if (!window.confirm('清空全部排期？不可撤销。')) return
+        commit([])
+        showToast('已清空')
+      }
+
+      const cells = useMemo(function () {
+        const first = new Date(viewY, viewM - 1, 1)
+        const lead = (first.getDay() + 6) % 7
+        const days = new Date(viewY, viewM, 0).getDate()
+        const out = []
+        for (let i = 0; i < lead; i++) out.push(null)
+        for (let d = 1; d <= days; d++) {
+          const ds = viewY + '-' + pad2(viewM) + '-' + pad2(d)
+          out.push({ d: d, ds: ds, list: items.filter(function (i) { return i.date === ds }) })
+        }
+        return out
+      }, [viewY, viewM, items])
+
+      /* ---------- 顶栏 ---------- */
+      const syncText = loading ? '读取中…' : where === 'file' ? '已连本机数据' : '本机浏览器存储'
+      const syncCls = loading ? 'dot wait' : where === 'file' ? 'dot' : 'dot off'
+
+      const tabbar = h('div', { className: 'tabbar' },
+        h('button', { key: 'ov', className: tab === 'overview' ? 'tab on' : 'tab', onClick: function () { setTab('overview') } }, '总览'),
+        TYPES.map(function (t) {
+          return h('button', {
+            key: t.tab,
+            className: tab === t.tab ? 'tab on' : 'tab',
+            onClick: function () { setTab(t.tab); setTypeFilter(t.name) }
+          },
+            h('i', { className: 'tb-dot', style: { background: t.color } }),
+            t.name,
+            h('span', { className: 'tb-n' }, counts[t.name] ? String(counts[t.name]) : ''))
+        }))
+
+      const topbar = h('div', { className: 'topbar' },
+        h('div', { className: 'topbar-in' },
+          h('div', { className: 'brand' }, h(Icon, { name: 'cal' }), '月度排期台'),
+          h('div', { className: 'sync' }, h('i', { className: syncCls }), h('span', null, syncText))),
+        tabbar)
+
+      /* ---------- 今日要做什么 ---------- */
+      const todayCard = h('div', { className: 'card today' },
+        h(CardHead, {
+          icon: h(Icon, { name: 'clock' }),
+          title: '今日要做什么',
+          sub: todayList.length ? '共 ' + todayList.length + ' 项' : ''
+        }),
+        todayList.length === 0
+          ? h('div', { className: 'empty' }, '今天没有要交付的东西')
+          : todayList.map(function (it) {
+            const late = it.date < todayStr()
+            return h('div', { key: it.id, className: 'tg-item' },
+              h('div', { className: 'tg-main' },
+                h('div', { className: 'tg-name' }, it.name),
+                h('div', { className: 'tg-meta' },
+                  h('span', null, it.date),
+                  h('span', { style: { color: TYPE_COLOR[typeOf(it)] } }, typeOf(it)),
+                  late ? h('span', { className: 'tag-od' }, '逾期') : null,
+                  it.status ? h('span', { className: 'tag-soon' }, it.status) : null)),
+              h('button', { className: 'btn ok mini', onClick: function () { toggleDone(it) } }, '标记交付'))
+          }))
+
+      /* ---------- 自动排期 ---------- */
+      const autoOpts = Object.keys(cfg).map(function (tp) {
+        const color = TYPE_COLOR[tp] || '#98a2b3'
+        return h('div', { key: tp, className: cfg[tp] > 0 ? 'ao on' : 'ao' },
+          h('div', { className: 'ao-name' }, h('i', { style: { background: color } }), tp),
+          h('div', { className: 'ao-ctl' },
+            h('button', {
+              className: 'ao-btn',
+              onClick: function () { setCfg(Object.assign({}, cfg, { [tp]: Math.max(0, cfg[tp] - 1) })) }
+            }, '−'),
+            h('span', { className: cfg[tp] === 0 ? 'ao-num zero' : 'ao-num' }, String(cfg[tp])),
+            h('button', {
+              className: 'ao-btn',
+              onClick: function () { setCfg(Object.assign({}, cfg, { [tp]: cfg[tp] + 1 })) }
+            }, '+')))
+      })
+
+      const previewBlock = preview.length === 0
+        ? h('div', { className: 'auto-empty' }, '选好数量，点「生成排期预览」看系统算出来的日子')
+        : h('div', null,
+          h('div', { className: 'pv-head' },
+            h('h3', null, '预览 ' + preview.length + ' 条'),
+            h('button', { className: 'btn pri mini', onClick: applyPreview }, '全部加入')),
+          h('div', { className: 'pv-list' },
+            preview.map(function (p, i) {
+              return h('div', { key: i, className: 'pv-row' },
+                h('div', { className: 'pv-d' }, p.date.slice(5)),
+                h('div', { className: 'pv-b' },
+                  h('div', { className: 'pv-n' }, p.name),
+                  h('div', { className: 'pv-m' },
+                    h('span', { style: { color: TYPE_COLOR[p.type] || '#98a2b3' } }, p.type),
+                    p.note ? ' · ' + p.note : '')))
+            })))
+
+      const autoRest = restInfoOfMonth(autoY, autoM)
+      const autoWorkdays = workdayCountOfMonth(autoY, autoM)
+      const autoCard = h('div', { className: 'card' },
+        h(CardHead, {
+          icon: h(Icon, { name: 'spark' }),
+          title: '自动排期',
+          sub: autoY + ' 年 ' + autoM + ' 月应休 ' + autoRest.quota + ' 天：' + autoRest.label +
+            (autoRest.head ? '（月初上班）' : '') + (autoRest.sprint ? '（末周上班）' : '')
+        }),
+        h('div', { className: 'auto-month' },
+          h(ArrowBtn, { dir: 'l', label: '上个月', onClick: function () { let m = autoM - 1, y = autoY; if (m < 1) { m = 12; y -= 1 } setAutoY(y); setAutoM(m) } }),
+          h('span', { className: 'auto-mlabel' }, autoY + ' 年 ' + autoM + ' 月'),
+          h(ArrowBtn, { dir: 'r', label: '下个月', onClick: function () { let m = autoM + 1, y = autoY; if (m > 12) { m = 1; y += 1 } setAutoY(y); setAutoM(m) } }),
+          h('span', { className: 'auto-hint' }, '工作日 ' + autoWorkdays + ' 天 · 周一 ' + (workdaysByDow(autoY, autoM)[1] || []).length + ' 个')),
+        h('div', { className: 'auto-opts' }, autoOpts),
+        h('div', { className: 'form-actions' },
+          h('button', {
+            className: 'btn pri',
+            onClick: function () { setPreview(buildAutoPlan(autoY, autoM, cfg)) }
+          }, '生成排期预览'),
+          h('button', {
+            className: 'btn ghost',
+            onClick: function () {
+              setPreview([])
+              setCfg({ 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 视频: 1, 会议: 1 })
+            }
+          }, '重选')),
+        previewBlock)
+
+      /* ---------- 日历 ---------- */
+      const legend = TYPES.filter(function (t) { return counts[t.name] }).map(function (t) {
+        return h('span', { key: t.tab, className: 'chip' },
+          h('i', { className: 'tb-dot', style: { background: t.color } }),
+          t.name + ' ' + counts[t.name])
+      })
+
+      const calCard = h('div', { className: 'card' },
+        h('div', { className: 'mnav' },
+          h('div', { className: 'mtitle' },
+            viewY + ' 年 ' + viewM + ' 月',
+            h('small', null, fests.length ? fests.slice(0, 3).map(function (f) { return f.name }).join(' · ') : '')),
+          h(ArrowBtn, { dir: 'l', label: '上个月', onClick: function () { shiftMonth(-1) } }),
+          h(TodayBtn, {
+            onClick: function () { const d = new Date(); setViewY(d.getFullYear()); setViewM(d.getMonth() + 1); setSelDate(''); setScope('day') }
+          }),
+          h(ArrowBtn, { dir: 'r', label: '下个月', onClick: function () { shiftMonth(1) } })),
+        h('div', { className: 'cal-head' }, WEEK.map(function (w) { return h('div', { key: w }, w) })),
+        h('div', { className: 'cal-grid' },
+          cells.map(function (c, idx) {
+            if (!c) return h('div', { key: 'e' + idx, className: 'cell out' })
+            const isToday = c.ds === todayStr()
+            const isSel = c.ds === selDate
+            let cls = 'cell'
+            if (isToday) cls += ' today'
+            if (isSel) cls += ' sel'
+            const kinds = []
+            c.list.forEach(function (i) { const t = typeOf(i); if (kinds.indexOf(t) === -1) kinds.push(t) })
+            return h('div', {
+              key: c.ds,
+              className: cls,
+              onClick: function () { setSelDate(c.ds); setScope('day'); setTab('overview') }
+            },
+              h('span', { className: 'cell-n' }, String(c.d)),
+              h('div', { className: 'dots' }, kinds.slice(0, 4).map(function (t) {
+                return h('i', { key: t, className: 'cd', style: { background: TYPE_COLOR[t] || '#98a2b3' } })
+              })))
+          })),
+        legend.length ? h('div', { className: 'mixrow' }, legend) : null)
+
+      /* ---------- 当月汇总 ---------- */
+      const stats = [
+        { label: '全部', value: monthItems.length },
+        { label: '已交付', value: monthItems.filter(isDone).length },
+        { label: '制作中', value: monthItems.filter(function (i) { return i.status === '制作中' }).length },
+        { label: '待策划', value: monthItems.filter(function (i) { return !i.status || i.status === '待策划' }).length }
+      ]
+      const sumCard = h('div', { className: 'card' },
+        h(CardHead, {
+          icon: h(Icon, { name: 'chart' }),
+          title: '当月汇总',
+          sub: viewM + ' 月共 ' + monthItems.length + ' 项'
+        }),
+        h('div', { className: 'stats' }, stats.map(function (s) {
+          return h('div', { key: s.label, className: 'st-box' },
+            h('b', null, String(s.value)),
+            h('span', null, s.label))
+        })))
+
+      /* ---------- 节日节气 ---------- */
+      const festRows = fests.map(function (f) {
+        const kindCls = f.kind === 'jq' ? 'fk fk-jq' : f.kind === 'ct' ? 'fk fk-ct' : f.kind === 'gd' ? 'fk fk-gd' : 'fk fk-net'
+        const kindTxt = f.kind === 'jq' ? '节气' : f.kind === 'ct' ? '传统' : f.kind === 'gd' ? '法定' : '网络'
+        return h('div', { key: f.date + f.name, className: 'fest' },
+          h('div', { className: 'fest-d' },
+            h('b', null, f.date.slice(8)),
+            h('span', null, f.date.slice(5, 7) + '月')),
+          h('div', { className: 'fest-m' },
+            h('div', { className: 'fest-n' }, f.name),
+            h('div', { className: 'fest-r' },
+              h('span', { className: kindCls }, kindTxt),
+              h('span', { className: 'fest-t' + (f.date === todayStr() ? ' now' : '') }, f.date))))
+      })
+      const festCard = h('div', { className: 'card' },
+        h(CardHead, {
+          icon: h(Icon, { name: 'spark' }),
+          title: '节日节气',
+          sub: fests.length ? '本月 ' + fests.length + ' 个节点' : ''
+        }),
+        fests.length === 0
+          ? h('div', { className: 'empty' }, '本月没有节气或大节日')
+          : festRows)
+
+      /* ---------- 事项清单 ---------- */
+      const chips = h('div', { className: 'chips' },
+        h('button', {
+          className: scope === 'day' && selDate ? 'chip on' : 'chip',
+          onClick: function () { setScope('day') }
+        }, selDate ? '选中 ' + selDate.slice(5) : '选中日期'),
+        h('button', {
+          className: scope === 'month' ? 'chip on' : 'chip',
+          onClick: function () { setScope('month') }
+        }, '整月'),
+        h('button', {
+          className: scope === 'undone' ? 'chip on' : 'chip',
+          onClick: function () { setScope('undone') }
+        }, '本月未交付'))
+
+      const typeChips = h('div', { className: 'chips', style: { marginTop: 8 } },
+        h('button', {
+          className: typeFilter === '' ? 'chip on' : 'chip',
+          onClick: function () { setTypeFilter('') }
+        }, '全部类型'),
+        TYPES.map(function (t) {
+          return h('button', {
+            key: t.tab,
+            className: typeFilter === t.name ? 'chip on' : 'chip',
+            onClick: function () { setTypeFilter(t.name) }
+          }, h('i', { className: 'tb-dot', style: { background: t.color } }), t.name)
+        }))
+
+      const listBody = scoped.length === 0
+        ? h('div', { className: 'empty' }, scope === 'day' && selDate ? '这天没有安排' : '本月还没有排期')
+        : scoped.map(function (it) {
+          return h('div', { key: it.id, className: 'tg-item' },
+            h('div', { className: 'tg-main' },
+              h('div', { className: 'tg-name', style: isDone(it) ? { color: '#98a2b3', textDecoration: 'line-through' } : null }, it.name),
+              h('div', { className: 'tg-meta' },
+                h('span', null, it.date),
+                h('span', { style: { color: TYPE_COLOR[typeOf(it)] } }, typeOf(it)),
+                it.status ? h('span', null, it.status) : null,
+                it.mat ? h('span', null, it.mat) : null)),
+            h('div', { style: { display: 'flex', gap: 6, flex: 'none' } },
+              h('button', { className: 'btn mini', onClick: function () { toggleDone(it) } }, isDone(it) ? '撤回' : '交付'),
+              h('button', { className: 'btn mini danger', onClick: function () { removeItem(it) } }, '删除')))
+        })
+
+      const listCard = h('div', { className: 'card' },
+        h(CardHead, {
+          icon: h(Icon, { name: 'list' }),
+          title: '事项清单',
+          sub: scoped.length + ' 项'
+        }),
+        chips,
+        typeChips,
+        h('div', { style: { marginTop: 8 } }, listBody))
+
+      /* ---------- 新增事项 ---------- */
+      const formCard = h('div', { className: 'card' },
+        h(CardHead, {
+          icon: h(Icon, { name: 'list' }),
+          title: '新增排期事项',
+          sub: selDate ? '日期预填 ' + selDate : ''
+        }),
+        h('div', { className: 'form-grid' },
+          h('div', { className: 'f full' },
+            h('label', null, '事项名称'),
+            h('input', {
+              value: form.name, maxLength: 80, placeholder: '例：12月招聘海报-房产经纪人专场',
+              onChange: function (e) { setForm(Object.assign({}, form, { name: e.target.value })) }
+            })),
+          h('div', { className: 'f' },
+            h('label', null, '类型'),
+            h('select', {
+              value: form.type,
+              onChange: function (e) { setForm(Object.assign({}, form, { type: e.target.value })) }
+            }, h('option', { value: '' }, '请选择'), TYPES.map(function (t) {
+              return h('option', { key: t.tab, value: t.name }, t.name)
+            }))),
+          h('div', { className: 'f' },
+            h('label', null, '计划日期'),
+            h('input', {
+              type: 'date', value: form.date,
+              onChange: function (e) { setForm(Object.assign({}, form, { date: e.target.value })) }
+            })),
+          h('div', { className: 'f' },
+            h('label', null, '状态'),
+            h('select', {
+              value: form.status,
+              onChange: function (e) { setForm(Object.assign({}, form, { status: e.target.value })) }
+            }, STATUSES.map(function (s) { return h('option', { key: s, value: s }, s) }))),
+          h('div', { className: 'f' },
+            h('label', null, '负责人'),
+            h('input', {
+              value: form.owner, maxLength: 30, placeholder: '选填',
+              onChange: function (e) { setForm(Object.assign({}, form, { owner: e.target.value })) }
+            })),
+          h('div', { className: 'f full' },
+            h('label', null, '物料清单'),
+            h('input', {
+              value: form.mat, maxLength: 160, placeholder: '例：主视觉、朋友圈九宫格、易拉宝',
+              onChange: function (e) { setForm(Object.assign({}, form, { mat: e.target.value })) }
+            })),
+          h('div', { className: 'f full' },
+            h('label', null, '备注'),
+            h('textarea', {
+              value: form.note, maxLength: 300, placeholder: '拍摄地点、会议议题、对接人…',
+              onChange: function (e) { setForm(Object.assign({}, form, { note: e.target.value })) }
+            }))),
+        h('div', { className: 'form-actions' },
+          h('button', { className: 'btn pri', onClick: addItem }, '加入排期'),
+          h('button', {
+            className: 'btn ghost',
+            onClick: function () {
+              setForm({ name: '', type: form.type, date: form.date, status: '待策划', mat: '', note: '', owner: '' })
+            }
+          }, '清空')))
+
+      const foot = h('div', { className: 'foot', style: { display: 'flex', gap: 10, marginTop: 12 } },
+        h('button', { className: 'btn ghost', onClick: exportJson }, '导出 JSON 备份'),
+        h('button', { className: 'btn ghost', onClick: clearAll }, '清空全部数据'))
+
+      const body = tab === 'overview'
+        ? h('div', null, todayCard, autoCard, calCard, sumCard, festCard, listCard, foot)
+        : h('div', null, formCard, listCard)
+
+      return h('div', { className: 'gzt-root' },
+        topbar,
+        h('div', { className: 'wrap' }, body),
+        toast ? h('div', { className: 'toast on' }, toast) : null)
+    }
+
+    /* ======================= 注册 ======================= */
+    function WorkbenchIcon() {
+      return h('svg', { viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none', 'aria-hidden': true, style: { display: 'block' } },
+        h('rect', { x: 1.75, y: 2.75, width: 12.5, height: 10.5, rx: 2.5, stroke: 'currentColor', strokeWidth: 1.4 }),
+        h('rect', { x: 4.25, y: 5.25, width: 5, height: 1.5, rx: 0.75, fill: 'currentColor' }),
+        h('rect', { x: 4.25, y: 7.75, width: 7.5, height: 1.5, rx: 0.75, fill: 'currentColor', opacity: 0.7 }),
+        h('rect', { x: 4.25, y: 10.25, width: 3.5, height: 1.5, rx: 0.75, fill: 'currentColor', opacity: 0.45 }))
+    }
+
+    const zh = { 'panel.title': '工作台' }
+    const en = { 'panel.title': 'Workbench' }
+
+    /**
+     * 判断当前宿主是深色还是浅色。
+     * 以面板容器的文字颜色为准：深色主题下正文颜色是浅的。
+     */
+    function hostIsDark() {
+      try {
+        const panel = document.querySelector('.gzt-root')
+        const probe = (panel && panel.parentElement) || document.body || document.documentElement
+        const cs = getComputedStyle(probe)
+        const read = function (value) {
+          const m = String(value || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/)
+          if (!m) return undefined
+          return (0.2126 * Number(m[1]) + 0.7152 * Number(m[2]) + 0.0722 * Number(m[3])) / 255
+        }
+        const textLum = read(cs.color)
+        if (textLum !== undefined) return textLum > 0.6
+        const bgLum = read(cs.backgroundColor)
+        if (bgLum !== undefined) return bgLum < 0.5
+      } catch (_e) { /* 判断不了就当浅色 */ }
+      return false
+    }
+
+    return {
+      inject: ['slots', 'locale'],
+      apply(ctx) {
+        // 跟随宿主主题：把判定结果写到 <html data-gzt-theme>，CSS 里的变量随之切换。
+        ctx.effect(() => {
+          const sync = function () {
+            const dark = hostIsDark()
+            document.documentElement.dataset.gztTheme = dark ? 'dark' : 'light'
+          }
+          sync()
+          const observer = new MutationObserver(sync)
+          try {
+            observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-dsw-theme', 'data-color-scheme'] })
+            observer.observe(document.body, { attributes: true, attributeFilter: ['class', 'style'] })
+          } catch (_e) { /* 观察不了也没关系，下面定时兜底 */ }
+          const timer = setInterval(sync, 2000)
+          return () => {
+            observer.disconnect()
+            clearInterval(timer)
+            delete document.documentElement.dataset.gztTheme
+          }
+        }, 'dsh-gongzuotai: follow host theme')
+
+        ctx.effect(() => {
+          const tag = document.createElement('style')
+          tag.dataset.plugin = 'dsh-gongzuotai'
+          tag.textContent = GZT_CSS
+          document.head.appendChild(tag)
+          return () => tag.remove()
+        }, 'dsh-gongzuotai: styles')
+
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-gongzuotai: dictionaries')
+        const t = ctx.locale.bind(NS)
+        const slots = ctx.get('slots')
+        if (!slots) return
+
+        ctx.slots.inject('sidebar.panellist', () =>
+          ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 40, label: () => t('panel.title'), locale: NS }, WorkbenchIcon))
+
+        ctx.slots.inject('main', function* () {
+          yield ctx.slots.register({ name: 'main', key: PANEL_ID, locale: NS, inject: () => ({ t, ctx }) }, Workbench)
+        })
+      },
+    }
+  },
+})

@@ -1,0 +1,11 @@
+# dsh-gongzuotai bundle patch
+#
+# Pure addition: one insert row. No shipped row is disabled, renamed or
+# reconfigured, so this patch composes with any other plugin's patch.
+#
+# The host row exists so the loader has an entry point (see lib/index.mjs);
+# everything visible lives in the browser half (lib/client.js).
+
+- insert:
+    - id: dsh-gongzuotai
+      name: dsh-gongzuotai

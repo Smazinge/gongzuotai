@@ -1,0 +1,14 @@
+# 工作数据不上传：只发插件源码，本机排期数据留在本地
+data.json
+data.json.tmp
+*.tmp
+
+# 构建备份与依赖
+bundle/build/.bak/
+node_modules/
+pnpm-lock.yaml
+
+# 系统垃圾
+.DS_Store
+Thumbs.db
+desktop.ini
