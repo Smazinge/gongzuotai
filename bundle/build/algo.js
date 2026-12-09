@@ -150,11 +150,11 @@ var LUNAR_INFO = [
 
     /* ===================== 工作日与排期 ===================== */
     var AUTO_RULES = {
-      招聘海报: { dow: 1, lead: 3, mat: '主视觉 1 张、朋友圈九宫格 9 张、招聘长图' },
-      加盟海报: { dow: 3, lead: 3, mat: '签约海报、门店形象照、恭喜图' },
-      节日节气: { festival: true, lead: 5, mat: '主视觉海报 1 张' },
-      活动: { dow: 5, lead: 10, mat: '签到板、易拉宝 2 个、H5 报名页、伴手礼' },
-      视频: { dow: 2, lead: 15, mat: '脚本、分镜、拍摄设备' },
+      招聘海报: { dow: 1, lead: 0, mat: '主视觉 1 张、朋友圈九宫格 9 张、招聘长图' },
+      加盟海报: { dow: 3, lead: 0, mat: '签约海报、门店形象照、恭喜图' },
+      节日节气: { festival: true, lead: 1, mat: '主视觉海报 1 张' },
+      活动: { dow: 5, lead: 3, mat: '签到板、易拉宝 2 个、H5 报名页、伴手礼' },
+      视频: { dow: 2, lead: 7, mat: '脚本、分镜、拍摄设备' },
       会议: { dow: 3, lead: 7, mat: '会议议程、数据看板、纪要模板' }
     }
 
@@ -317,6 +317,12 @@ var LUNAR_INFO = [
       for (var i = 0; i < 10 && !isWorkday(d); i++) d = addDaysStr(d, 1)
       return d
     }
+    /** 备料日：优先往后找工作日；若会顶到截止日，就往前找。 */
+    function snapBefore(ds, limit) {
+      var w = nextWorkday(ds)
+      if (limit && w >= limit) w = prevWorkday(ds)
+      return w
+    }
     function workdayCountOfMonth(y, m) {
       var days = new Date(y, m, 0).getDate()
       var n = 0
@@ -385,6 +391,68 @@ var LUNAR_INFO = [
     function isShijiaMonth(m) { return m === 1 || m === 4 || m === 7 || m === 10 }
     function isZhudeMonth(m) { return m === 6 || m === 1 }
 
+    /* 世家商务会工作节点：T 为会议当天，off 是相对天数（负数为提前）。
+       A 开场视频；B 结尾视频分 AI / 照片素材两个方向；C 平面；D 临时新增。 */
+    var SHIJIA_NODES = [
+      { code: 'A1', group: '开场视频', name: '创意提案', off: -32, out: '素材参考 + 3 套方向参考' },
+      { code: 'A2', group: '开场视频', name: '形式与故事线定稿', off: -27, out: '形式、故事线、时长、风格' },
+      { code: 'A3', group: '开场视频', name: '脚本初稿', off: -24, out: '分镜脚本 v1' },
+      { code: 'A4', group: '开场视频', name: '脚本定稿', off: -22, out: '脚本终版（最晚 T-20）' },
+      { code: 'A5', group: '开场视频', name: '开工', off: -19, out: '准备提示词' },
+      { code: 'A6', group: '开场视频', name: '关键帧图生成', off: -18, out: '关键帧图片备齐（T-18 开拍 → T-15 定稿）' },
+      { code: 'A7', group: '开场视频', name: '图生视频', off: -14, out: '视频片段生成（T-14 → T-11）' },
+      { code: 'A8', group: '开场视频', name: '合成出片', off: -8, out: '片段合成、添加音轨与特效' },
+      { code: 'A9', group: '开场视频', name: '初稿交付、审场', off: -5, out: '可播版' },
+      { code: 'A10', group: '开场视频', name: '审核修改', off: -4, out: '修改稿（T-4 → T-3）' },
+      { code: 'A11', group: '开场视频', name: '定稿', off: -2, out: '终版 + 字幕 / 音轨' },
+      { code: 'A12', group: '开场视频', name: '彩排与备份', off: -1, out: '现场播放' },
+      { code: 'A13', group: '', name: '商务会', off: 0, out: '会议当天' },
+      { code: 'B1', group: '结尾·AI', name: '形式和方向', off: -32, out: '与开场视频同步讨论' },
+      { code: 'B2', group: '结尾·AI', name: '脚本框架', off: -14, out: '确定脚本' },
+      { code: 'B3', group: '结尾·AI', name: '关键帧图生成', off: -13, out: '制作关键帧图片（AI 制作，最晚 T-11）' },
+      { code: 'B4', group: '结尾·AI', name: '视频生成', off: -9, out: 'AI 制作视频开始' },
+      { code: 'B5', group: '结尾·AI', name: '视频制作', off: -5, out: '合成视频素材、歌曲等（T-5 → T-3）' },
+      { code: 'B6', group: '结尾·AI', name: '初稿提交', off: -2, out: '结尾视频提交' },
+      { code: 'B1', group: '结尾·照片', name: '素材收集', off: -13, out: '搜索素材（歌曲前奏部分，最晚 T-11）' },
+      { code: 'B2', group: '结尾·照片', name: '照片收集', off: -3, out: '助理交付全部照片' },
+      { code: 'B3', group: '结尾·照片', name: '获奖名单到手', off: -2, out: '制作助理提交的照片素材' },
+      { code: 'B4', group: '结尾·照片', name: '结尾片制作完成', off: -1, out: '提交结尾视频稿件' },
+      { code: 'C1', group: '平面', name: '主题与色调', off: -25, out: '主题、主色' },
+      { code: 'C2', group: '平面', name: '主画面 / 主屏画面', off: -12, out: '设计稿' },
+      { code: 'C3', group: '平面', name: '展架 / 条幅文件', off: -9, out: '展架常规版 11 张 + 长条 9 张；条幅前后各一条 11×0.7m（黄河饭店），条幅不放 LOGO 但要加公司名' },
+      { code: 'C4', group: '平面', name: '获奖人员确定', off: -3, out: '画面加入人物，校稿发制作' },
+      { code: 'C5', group: '平面', name: '物料到货核对', off: -2, out: '到货清单逐项打勾，错误或缺件立即更换' },
+      { code: 'D1', group: '临时', name: '新增专题片头', off: -18, out: '是否新增视频的结论' },
+      { code: 'D2', group: '临时', name: '新增脚本', off: -11, out: '确定脚本' },
+      { code: 'D3', group: '临时', name: '实拍', off: -5, out: '拍摄完成' },
+      { code: 'D4', group: '临时', name: '后期制作与串场', off: -3, out: '初稿完成' }
+    ]
+
+    /** 按会议日 T 展开节点，只留落在指定月份里的。
+     *  forcedT 有值时按指定会议日展开（对应今年这个月的会），否则按规则推前三场会。 */
+    function shijiaNodesInMonth(y, m, forcedT) {
+      var out = []
+      var meetings = []
+      if (forcedT) {
+        meetings.push({ T: forcedT, m: m })
+      } else {
+        for (var k = 0; k <= 2; k++) {
+          var mm = m + k, yy = y
+          while (mm > 12) { mm -= 12; yy += 1 }
+          if (!isShijiaMonth(mm)) continue
+          meetings.push({ T: shijiaMeetingDate(yy, mm), m: mm })
+        }
+      }
+      meetings.forEach(function (mt) {
+        SHIJIA_NODES.forEach(function (nd) {
+          var ds = addDaysStr(mt.T, nd.off)
+          if (ds.slice(0, 7) !== y + '-' + pad2(m)) return
+          out.push({ date: ds, nd: nd, meetingMonth: mt.m, meetingDate: mt.T })
+        })
+      })
+      return out
+    }
+
     function workdaysByDow(y, m) {
       var map = {}
       var days = new Date(y, m, 0).getDate()
@@ -422,24 +490,35 @@ var LUNAR_INFO = [
     }
 
     /** 生成某月排期候选（不含固定会议类型以外的节假日过滤）。 */
-    function buildAutoPlan(y, m, cfg) {
+    function buildAutoPlan(y, m, cfg, meta) {
+      meta = meta || {}
       var plan = []
-      if (isShijiaMonth(m) && cfg['世家商务会'] !== 0) {
-        plan.push({
-          name: '世家商务会（' + m + '月）',
-          type: '世家商务会',
-          date: shijiaMeetingDate(y, m),
-          mat: '会议议程、上月经营数据看板、季度目标拆解、纪要模板',
-          note: '固定规则：' + m + ' 月第一个周的周三（或周四）' + (m === 10 ? '；十一假期长，放第二周周二或周三' : '')
+      if (cfg['世家商务会'] !== 0) {
+        var sjMeta = meta['世家商务会'] || {}
+        // 世家商务会：按会议日 T 展开全部工作节点，落到本月的才排进来
+        shijiaNodesInMonth(y, m, sjMeta.date || '').forEach(function (n) {
+          var nd = n.nd
+          var isMeeting = nd.off === 0
+          plan.push({
+            name: isMeeting
+              ? (sjMeta.name || '世家商务会（' + n.meetingMonth + '月）')
+              : '商务会（' + n.meetingMonth + '月）' + (nd.group ? nd.group + ' ' : '') + nd.code + ' ' + nd.name,
+            type: '世家商务会',
+            date: n.date,
+            node: true,
+            mat: isMeeting ? '会议议程、上月经营数据看板、季度目标拆解、纪要模板' : '',
+            note: (isMeeting ? (sjMeta.date ? '手动指定会议日 ' : '会议当天') : 'T' + nd.off) + ' · ' + nd.out
+          })
         })
       }
       if (isZhudeMonth(m) && cfg['住德店东会'] !== 0) {
+        var zdMeta = meta['住德店东会'] || {}
         plan.push({
-          name: '住德店东会（' + m + '月）',
+          name: zdMeta.name || ('住德店东会（' + m + '月）'),
           type: '住德店东会',
-          date: midMonthWed(y, m),
+          date: zdMeta.date || midMonthWed(y, m),
           mat: '会议议程、门店经营数据、表彰名单、纪要模板',
-          note: '固定规则：6 月与次年 1 月中旬的周三'
+          note: zdMeta.date ? '手动指定会议日' : '固定规则：6 月与次年 1 月中旬的周三'
         })
       }
       if (cfg['节日节气'] > 0) {
@@ -450,30 +529,108 @@ var LUNAR_INFO = [
         var picked = fests.filter(function (f) { return keep.indexOf(f.name) > -1 })
         if (!picked.length) picked = fests.slice(0, 3)
         picked.slice(0, cfg['节日节气']).forEach(function (f) {
+          // 提前 2 天提醒、提前 1 天做，当天发布
+          var fjMeta = meta['节日节气'] || {}
+          var base = fjMeta.name ? fjMeta.name + '（' + f.name + '）' : f.name + '海报'
+          var make = prevWorkday(addDaysStr(f.date, -1))
+          var remind = prevWorkday(addDaysStr(f.date, -2))
+          if (remind >= make) remind = prevWorkday(addDaysStr(make, -1))
           plan.push({
-            name: f.name + '海报（' + f.date.slice(5) + '）',
+            name: base + ' 提醒（' + f.date.slice(5) + ' 发）',
             type: '节日节气',
-            date: prevWorkday(addDaysStr(f.date, -5)),
+            date: remind,
+            prep: true,
+            publishDate: f.date,
+            mat: '',
+            note: '提前 2 天提醒，提前 1 天做'
+          })
+          plan.push({
+            name: base + ' 制作（' + f.date.slice(5) + ' 发）',
+            type: '节日节气',
+            date: make,
+            prep: true,
             publishDate: f.date,
             mat: '主视觉海报 1 张（竖版 1080×1920）',
-            note: f.name + '（' + f.date + '）当天发布，提前 5 天出图'
+            note: '提前 1 天做，当天发布'
           })
         })
       }
-      ;['招聘海报', '加盟海报', '活动', '视频', '会议'].forEach(function (tp) {
+
+      // 招聘海报 / 加盟海报：当天出图
+      ;['招聘海报', '加盟海报'].forEach(function (tp) {
         var n = cfg[tp] || 0
-        if (n <= 0) return
+        var mMeta = meta[tp] || {}
+        if (n <= 0 && !mMeta.date) return
         var rule = AUTO_RULES[tp]
-        spreadDates(y, m, n, rule.dow).forEach(function (ds, idx) {
+        var dates = mMeta.date ? [mMeta.date] : spreadDates(y, m, n, rule.dow)
+        dates.forEach(function (ds, idx) {
           plan.push({
-            name: tp + ' ' + ds.slice(5) + ' #' + (idx + 1),
+            name: (mMeta.name || tp + ' ' + ds.slice(5)) + (dates.length > 1 || !mMeta.name ? ' #' + (idx + 1) : ''),
             type: tp,
             date: ds,
             mat: rule.mat,
-            note: '提前 ' + rule.lead + ' 天准备'
+            note: mMeta.date ? '手动指定日期，当天出图' : '当天出图、当天发布'
           })
         })
       })
+
+      // 活动：提前 3 天开始准备
+      if ((cfg['活动'] || 0) > 0 || (meta['活动'] || {}).date) {
+        var hdMeta = meta['活动'] || {}
+        var hdDates = hdMeta.date ? [hdMeta.date] : spreadDates(y, m, cfg['活动'], AUTO_RULES['活动'].dow)
+        hdDates.forEach(function (ds, idx) {
+          var start = snapBefore(addDaysStr(ds, -3), ds)
+          var label = hdMeta.name || '活动 ' + ds.slice(5)
+          plan.push({
+            name: label + ' 准备（' + ds.slice(5) + '）',
+            type: '活动',
+            date: start,
+            prep: true,
+            mat: AUTO_RULES['活动'].mat,
+            note: '提前 3 天开始准备，活动当天 ' + ds
+          })
+          plan.push({
+            name: label + (hdMeta.name ? '' : ' #' + (idx + 1)),
+            type: '活动',
+            date: ds,
+            mat: '',
+            note: '活动当天'
+          })
+        })
+      }
+
+      // 视频：脚本 2 天 + 拍摄 1 天 + 剪辑 1 天，环节之间空 1~2 天
+      if ((cfg['视频'] || 0) > 0 || (meta['视频'] || {}).date) {
+        var spMeta = meta['视频'] || {}
+        var spDates = spMeta.date ? [spMeta.date] : spreadDates(y, m, cfg['视频'], AUTO_RULES['视频'].dow)
+        spDates.forEach(function (ds, idx) {
+          var tag = spMeta.name || '视频 #' + (idx + 1)
+          var clip = snapBefore(addDaysStr(ds, -1), ds)
+          var shoot = snapBefore(addDaysStr(ds, -4), clip)
+          var s2 = snapBefore(addDaysStr(ds, -6), shoot)
+          var s1 = snapBefore(addDaysStr(ds, -7), s2)
+          plan.push({ name: tag + ' 脚本 1/2', type: '视频', date: s1, prep: true, mat: AUTO_RULES['视频'].mat, note: '脚本第 1 天（2 天）' })
+          plan.push({ name: tag + ' 脚本 2/2', type: '视频', date: s2, prep: true, mat: '', note: '脚本第 2 天，之后空 1 天' })
+          plan.push({ name: tag + ' 拍摄', type: '视频', date: shoot, prep: true, mat: '', note: '拍摄 1 天，之后空 2 天' })
+          plan.push({ name: tag + ' 剪辑', type: '视频', date: clip, prep: true, mat: '', note: '剪辑 1 天' })
+          plan.push({ name: tag + ' 交付', type: '视频', date: ds, mat: '', note: '视频交付' })
+        })
+      }
+
+      // 会议：当天开，提前 7 天备料（提前量写在备注里）
+      if ((cfg['会议'] || 0) > 0 || (meta['会议'] || {}).date) {
+        var hyMeta = meta['会议'] || {}
+        var hyDates = hyMeta.date ? [hyMeta.date] : spreadDates(y, m, cfg['会议'], AUTO_RULES['会议'].dow)
+        hyDates.forEach(function (ds, idx) {
+          plan.push({
+            name: hyMeta.name || '会议 ' + ds.slice(5) + ' #' + (idx + 1),
+            type: '会议',
+            date: ds,
+            mat: AUTO_RULES['会议'].mat,
+            note: '会议当天，提前 7 天准备议程与看板'
+          })
+        })
+      }
       plan.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0 })
       return plan
     }

@@ -145,10 +145,12 @@ __GZT_ALGO__
       const [tab, setTab] = useState('overview')
       const [autoY, setAutoY] = useState(now.getFullYear())
       const [autoM, setAutoM] = useState(now.getMonth() + 1)
-      const [cfg, setCfg] = useState({ 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 视频: 1, 会议: 1 })
+      const [cfg, setCfg] = useState({ 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 视频: 1, 会议: 1, 世家商务会: 1, 住德店东会: 1 })
+      const [meta, setMeta] = useState({})
       const [preview, setPreview] = useState([])
       const [toast, setToast] = useState('')
       const [form, setForm] = useState({ name: '', type: '', date: '', status: '待策划', mat: '', note: '', owner: '' })
+      const [editing, setEditing] = useState('')
       const timer = useRef(null)
 
       const showToast = useCallback(function (msg) {
@@ -222,6 +224,64 @@ __GZT_ALGO__
         showToast('已加入排期：' + rec.name)
         setForm({ name: '', type: form.type, date: form.date, status: '待策划', mat: '', note: '', owner: '' })
       }
+      function startEdit(it) {
+        setEditing(it.id)
+        setForm({
+          name: it.name || '',
+          type: it.type || '',
+          date: it.date || '',
+          status: it.status || '待策划',
+          mat: it.mat || '',
+          note: it.note || '',
+          owner: it.owner || ''
+        })
+        const t = TYPES.filter(function (x) { return x.name === typeOf(it) })[0]
+        if (t) setTab(t.tab)
+        showToast('编辑：' + it.name)
+      }
+      function saveEdit() {
+        if (!form.name.trim()) { showToast('事项名称不能为空'); return }
+        if (!form.date) { showToast('计划日期不能为空'); return }
+        commit(items.map(function (i) {
+          return i.id === editing ? Object.assign({}, i, form, { name: form.name.trim() }) : i
+        }))
+        showToast('已保存：' + form.name.trim())
+        setEditing('')
+        setForm({ name: '', type: '', date: '', status: '待策划', mat: '', note: '', owner: '' })
+      }
+      function cancelEdit() {
+        setEditing('')
+        setForm({ name: '', type: '', date: '', status: '待策划', mat: '', note: '', owner: '' })
+        showToast('已取消编辑')
+      }
+      function pushToday(manual) {
+        const soon = items.filter(function (i) {
+          return !isDone(i) && i.date <= addDaysStr(todayStr(), 3)
+        }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0 })
+        if (!soon.length) {
+          if (manual) showToast('未来 3 天没有待办事项')
+          return
+        }
+        const content = soon.map(function (i) {
+          return i.date + ' · ' + i.name + '（' + typeOf(i) + '）'
+        }).join('\n')
+        fetch('/dsh-gongzuotai/push', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ title: '工作台提醒 ' + todayStr(), content: content })
+        }).then(function (r) { return r.json() }).then(function (res) {
+          if (res && res.ok) {
+            const results = res.results || []
+            const bad = results.filter(function (x) { return !x.ok })
+            if (bad.length) {
+              showToast('已推送 ' + soon.length + ' 项；' + bad.map(function (x) { return x.channel + ' 失败：' + x.msg }).join('，'))
+            } else {
+              showToast('已推送 ' + soon.length + ' 项（' + results.map(function (x) { return x.channel }).join('+') + '）')
+            }
+          } else showToast('推送失败：' + ((res && (res.error || res.msg)) || '未知错误'))
+        }).catch(function (e) { showToast('推送失败：' + (e && e.message ? e.message : '网络错误')) })
+      }
+
       function applyPreview() {
         const exist = {}
         items.forEach(function (i) { exist[i.date + '|' + i.name] = 1 })
@@ -314,8 +374,28 @@ __GZT_ALGO__
       /* ---------- 自动排期 ---------- */
       const autoOpts = Object.keys(cfg).map(function (tp) {
         const color = TYPE_COLOR[tp] || '#98a2b3'
+        const metaVal = meta[tp] || {}
         return h('div', { key: tp, className: cfg[tp] > 0 ? 'ao on' : 'ao' },
           h('div', { className: 'ao-name' }, h('i', { style: { background: color } }), tp),
+          h('input', {
+            className: 'ao-in',
+            value: metaVal.name || '',
+            placeholder: '名称（选填）',
+            maxLength: 40,
+            style: { flex: '1 1 0', minWidth: '0', height: '26px', border: '1px solid var(--gzt-border)', borderRadius: '7px', background: 'var(--gzt-surface)', color: 'var(--gzt-text)', fontSize: '12px', padding: '0 6px' },
+            onChange: function (e) {
+              setMeta(Object.assign({}, meta, { [tp]: Object.assign({}, metaVal, { name: e.target.value }) }))
+            }
+          }),
+          h('input', {
+            className: 'ao-in date',
+            type: 'date',
+            value: metaVal.date || '',
+            style: { width: '112px', height: '26px', border: '1px solid var(--gzt-border)', borderRadius: '7px', background: 'var(--gzt-surface)', color: 'var(--gzt-text)', fontSize: '12px', padding: '0 6px' },
+            onChange: function (e) {
+              setMeta(Object.assign({}, meta, { [tp]: Object.assign({}, metaVal, { date: e.target.value }) }))
+            }
+          }),
           h('div', { className: 'ao-ctl' },
             h('button', {
               className: 'ao-btn',
@@ -363,13 +443,14 @@ __GZT_ALGO__
         h('div', { className: 'form-actions' },
           h('button', {
             className: 'btn pri',
-            onClick: function () { setPreview(buildAutoPlan(autoY, autoM, cfg)) }
+            onClick: function () { setPreview(buildAutoPlan(autoY, autoM, cfg, meta)) }
           }, '生成排期预览'),
           h('button', {
             className: 'btn ghost',
             onClick: function () {
               setPreview([])
-              setCfg({ 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 视频: 1, 会议: 1 })
+              setCfg({ 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 视频: 1, 会议: 1, 世家商务会: 1, 住德店东会: 1 })
+              setMeta({})
             }
           }, '重选')),
         previewBlock)
@@ -434,9 +515,11 @@ __GZT_ALGO__
         })))
 
       /* ---------- 节日节气 ---------- */
+      const STATUTORY = ['元旦', '春节', '除夕', '清明', '端午节', '中秋节', '劳动节', '国庆节']
       const festRows = fests.map(function (f) {
-        const kindCls = f.kind === 'jq' ? 'fk fk-jq' : f.kind === 'ct' ? 'fk fk-ct' : f.kind === 'gd' ? 'fk fk-gd' : 'fk fk-net'
-        const kindTxt = f.kind === 'jq' ? '节气' : f.kind === 'ct' ? '传统' : f.kind === 'gd' ? '法定' : '网络'
+        const isSta = STATUTORY.indexOf(f.name) > -1
+        const kindCls = isSta ? 'fk fk-fd' : f.kind === 'jq' ? 'fk fk-jq' : f.kind === 'ct' ? 'fk fk-ct' : f.kind === 'gd' ? 'fk fk-gd' : 'fk fk-net'
+        const kindTxt = isSta ? '法定' : f.kind === 'jq' ? '节气' : f.kind === 'ct' ? '传统' : f.kind === 'gd' ? '公历' : '网络'
         return h('div', { key: f.date + f.name, className: 'fest' },
           h('div', { className: 'fest-d' },
             h('b', null, f.date.slice(8)),
@@ -497,6 +580,7 @@ __GZT_ALGO__
                 it.status ? h('span', null, it.status) : null,
                 it.mat ? h('span', null, it.mat) : null)),
             h('div', { style: { display: 'flex', gap: 6, flex: 'none' } },
+              h('button', { className: 'btn mini', onClick: function () { startEdit(it) } }, '编辑'),
               h('button', { className: 'btn mini', onClick: function () { toggleDone(it) } }, isDone(it) ? '撤回' : '交付'),
               h('button', { className: 'btn mini danger', onClick: function () { removeItem(it) } }, '删除')))
         })
@@ -515,8 +599,8 @@ __GZT_ALGO__
       const formCard = h('div', { className: 'card' },
         h(CardHead, {
           icon: h(Icon, { name: 'list' }),
-          title: '新增排期事项',
-          sub: selDate ? '日期预填 ' + selDate : ''
+          title: editing ? '编辑排期事项' : '新增排期事项',
+          sub: editing ? '改完点保存修改' : (selDate ? '日期预填 ' + selDate : '')
         }),
         h('div', { className: 'form-grid' },
           h('div', { className: 'f full' },
@@ -564,15 +648,21 @@ __GZT_ALGO__
               onChange: function (e) { setForm(Object.assign({}, form, { note: e.target.value })) }
             }))),
         h('div', { className: 'form-actions' },
-          h('button', { className: 'btn pri', onClick: addItem }, '加入排期'),
-          h('button', {
-            className: 'btn ghost',
-            onClick: function () {
-              setForm({ name: '', type: form.type, date: form.date, status: '待策划', mat: '', note: '', owner: '' })
-            }
-          }, '清空')))
+          editing
+            ? h('div', { style: { display: 'flex', gap: 8 } },
+                h('button', { className: 'btn pri', onClick: saveEdit }, '保存修改'),
+                h('button', { className: 'btn ghost', onClick: cancelEdit }, '取消编辑'))
+            : h('div', { style: { display: 'flex', gap: 8 } },
+                h('button', { className: 'btn pri', onClick: addItem }, '加入排期'),
+                h('button', {
+                  className: 'btn ghost',
+                  onClick: function () {
+                    setForm({ name: '', type: form.type, date: form.date, status: '待策划', mat: '', note: '', owner: '' })
+                  }
+                }, '清空'))))
 
       const foot = h('div', { className: 'foot', style: { display: 'flex', gap: 10, marginTop: 12 } },
+        h('button', { className: 'btn ghost', onClick: function () { pushToday(true) } }, '推送今日待办'),
         h('button', { className: 'btn ghost', onClick: exportJson }, '导出 JSON 备份'),
         h('button', { className: 'btn ghost', onClick: clearAll }, '清空全部数据'))
 

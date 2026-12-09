@@ -18,6 +18,123 @@ export const name = 'dsh-gongzuotai'
 
 const ROOT = 'H:/DSH/space/工作台'
 const DATA_FILE = `${ROOT}/data.json`
+const NOTIFY_FILE = `${ROOT}/notify.json`
+
+/** 推送配置：{ token, enable }；没有文件就当未配置。 */
+function readNotify() {
+  try {
+    if (!existsSync(NOTIFY_FILE)) return {}
+    return JSON.parse(readFileSync(NOTIFY_FILE, 'utf8')) || {}
+  } catch (_error) {
+    return {}
+  }
+}
+
+const STATE_FILE = `${ROOT}/notify-state.json`
+
+function pad2(n) { return n < 10 ? '0' + n : '' + n }
+function todayStr() {
+  const d = new Date()
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate())
+}
+function readState() {
+  try {
+    if (!existsSync(STATE_FILE)) return {}
+    return JSON.parse(readFileSync(STATE_FILE, 'utf8')) || {}
+  } catch (_error) {
+    return {}
+  }
+}
+function writeState(next) {
+  try {
+    writeFileSync(STATE_FILE, JSON.stringify(next, null, 2), 'utf8')
+  } catch (_error) { /* 状态写不进去不影响推送 */ }
+}
+
+/** 当天未完成：今日与逾期，都排除已交付。 */
+function dueList() {
+  const today = todayStr()
+  const items = readItems()
+  const undone = items.filter((i) => i && i.status !== '已交付' && String(i.date || '') <= today)
+  return {
+    todayList: undone.filter((i) => i.date === today),
+    over: undone.filter((i) => String(i.date || '') < today).sort((a, b) => (a.date < b.date ? -1 : 1)),
+  }
+}
+
+/** 定时推送：到点（默认 11:30 / 16:30）汇总当天未完成事项，每天每个时段只推一次。 */
+export async function autoPushTick() {
+  const cfg = readNotify()
+  if (!cfg.token || cfg.enabled === false) return { skipped: 'no-config' }
+  const sched = cfg.schedule || {}
+  if (sched.enabled === false) return { skipped: 'schedule-off' }
+  const times = Array.isArray(sched.times) && sched.times.length ? sched.times : ['11:30', '16:30']
+  const now = new Date()
+  const hhmm = pad2(now.getHours()) + ':' + pad2(now.getMinutes())
+  if (times.indexOf(hhmm) === -1) return { skipped: 'not-due' }
+  const slot = todayStr() + ' ' + hhmm
+  const st = readState()
+  if (st.lastSlot === slot) return { skipped: 'already' }
+
+  const { todayList, over } = dueList()
+  const lines = []
+  if (todayList.length) {
+    lines.push('今日未交付 ' + todayList.length + ' 项')
+    todayList.forEach((i) => lines.push('· ' + i.date + ' ' + i.name + '（' + (i.type || '其他') + '）'))
+  }
+  if (over.length) {
+    if (lines.length) lines.push('')
+    lines.push('逾期未交付 ' + over.length + ' 项')
+    over.forEach((i) => lines.push('· ' + i.date + ' ' + i.name))
+  }
+  if (!lines.length) {
+    writeState({ lastSlot: slot, at: new Date().toISOString(), sent: 0 })
+    return { skipped: 'nothing', slot }
+  }
+
+  const result = await pushNotify({ title: '工作台提醒 ' + hhmm, content: lines.join('\n') })
+  writeState({ lastSlot: slot, at: new Date().toISOString(), ok: result.ok, results: result.results })
+  return result
+}
+
+/** 走 PushPlus 发提醒：按配置的渠道逐个发（微信服务号 / 邮箱等）。 */
+async function pushNotify(payload) {
+  const cfg = readNotify()
+  const token = (cfg && cfg.token) || ''
+  if (!token) {
+    return { ok: false, code: 'NO_TOKEN', error: '本机还没有 notify.json 或未填 token' }
+  }
+  const channels = Array.isArray(cfg.channels) && cfg.channels.length ? cfg.channels : ['wechat']
+  const title = String(payload.title || '工作台提醒')
+  const content = String(payload.content || '')
+  const results = []
+  for (const channel of channels) {
+    const body = new URLSearchParams({ token, title, content, channel, template: 'txt' })
+    try {
+      const res = await fetch('https://www.pushplus.plus/send', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body,
+      })
+      const json = await res.json().catch(() => null)
+      results.push({
+        channel,
+        ok: !!(json && json.code === 200),
+        code: json && json.code,
+        msg: (json && json.msg) || '',
+      })
+    } catch (error) {
+      results.push({ channel, ok: false, code: 'NETWORK', msg: String((error && error.message) || error) })
+    }
+  }
+  const ok = results.some((r) => r.ok)
+  const failed = results.filter((r) => !r.ok)
+  return {
+    ok,
+    results,
+    error: failed.length ? failed.map((r) => r.channel + ': ' + r.msg).join('；') : '',
+  }
+}
 
 function readItems() {
   try {
@@ -70,6 +187,14 @@ function readBody(req, limit = 4 * 1024 * 1024) {
  * @param ctx - the host context the loader hands this profile row.
  */
 export function apply(ctx) {
+  // 定时推送：每 30 秒对一次表，到 11:30 / 16:30 推当天未完成事项
+  ctx.effect(() => {
+    const tick = () => { autoPushTick().catch(() => {}) }
+    tick()
+    const timer = setInterval(tick, 30000)
+    return () => clearInterval(timer)
+  }, 'dsh-gongzuotai: 定时推送')
+
   ctx.inject(['webServer'], (scope) => {
     scope.effect(
       () =>
@@ -84,8 +209,27 @@ export function apply(ctx) {
               send(res, 400, { error: 'bad url' })
               return
             }
-            if (pathname !== '/dsh-gongzuotai/data') {
+            if (pathname !== '/dsh-gongzuotai/data' && pathname !== '/dsh-gongzuotai/push') {
               send(res, 404, { error: 'not found' })
+              return
+            }
+
+            if (pathname === '/dsh-gongzuotai/push') {
+              if (req.method !== 'POST') {
+                res.writeHead(405, { allow: 'POST' })
+                res.end()
+                return
+              }
+              try {
+                const raw = await readBody(req)
+                const body = raw === '' ? {} : JSON.parse(raw)
+                const result = await pushNotify(body)
+                send(res, 200, result)
+              } catch (error) {
+                send(res, 400, {
+                  error: String(error && error.message ? error.message : error),
+                })
+              }
               return
             }
 

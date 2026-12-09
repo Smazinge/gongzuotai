@@ -66,10 +66,10 @@ for (const y of list) {
 
     const plan = ctx.buildAutoPlan(y, m, CFG)
     for (const p of plan) {
-      if (!ctx.isWorkday(p.date)) fail(`${y}-${m} ${p.name} 落在休息日 ${p.date}`)
+      if (!p.node && !ctx.isWorkday(p.date)) fail(`${y}-${m} ${p.name} 落在休息日 ${p.date}`)
       const mm = p.date.slice(0, 7)
       const target = `${y}-${String(m).padStart(2, '0')}`
-      const allowPrev = p.type === '节日节气' && mm === prevMonth(y, m)
+      const allowPrev = (p.type === '节日节气' || p.prep) && mm === prevMonth(y, m)
       if (mm !== target && !allowPrev) fail(`${y}-${m} ${p.name} 排到了别的月 ${p.date}`)
       if (p.type === '节日节气' && p.date >= p.publishDate) fail(`${y}-${m} ${p.name} 出图日不在发布日之前`)
     }

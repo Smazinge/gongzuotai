@@ -12,3 +12,5 @@ pnpm-lock.yaml
 .DS_Store
 Thumbs.db
 desktop.ini
+# 推送凭据
+notify.json
