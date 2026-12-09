@@ -186,7 +186,41 @@ function readBody(req, limit = 4 * 1024 * 1024) {
  *
  * @param ctx - the host context the loader hands this profile row.
  */
+/** 只读能力探针：确认工作台宿主上下文能拿到哪些 DSH 会话/工作区能力。 */
+function probeContext(ctx) {
+  const out = {}
+  for (const key of ['workspaceRegistry', 'typertGateway', 'connection', 'apiProxy', 'sessions']) {
+    try {
+      const value = ctx.get && ctx.get(key)
+      out[key] = value
+        ? 'ok'
+        : 'null'
+    } catch (error) {
+      out[key] = 'throw: ' + String((error && error.message) || error)
+    }
+  }
+  // 若 workspaceRegistry 可用，顺手列一次工作区（只读，只回数量与前 20 个标题）
+  if (out.workspaceRegistry === 'ok') {
+    try {
+      const registry = ctx.get('workspaceRegistry')
+      const list = typeof registry.list === 'function' ? registry.list() : []
+      out.workspaces = {
+        count: Array.isArray(list) ? list.length : 'not-array',
+        sample: Array.isArray(list) ? list.slice(0, 20).map((w) => ({
+          title: w.title || '', path: w.path || '', id: w.id || w.workspaceId || ''
+        })) : [],
+      }
+    } catch (error) {
+      out.workspaces = { error: String((error && error.message) || error) }
+    }
+  }
+  return out
+}
+
 export function apply(ctx) {
+  // 只读能力探针结果落盘，供面板/外部读取
+  try { writeFileSync(`${ROOT}/capability-probe.json`, JSON.stringify(probeContext(ctx), null, 2), 'utf8') } catch (_error) {}
+
   // 定时推送：每 30 秒对一次表，到 11:30 / 16:30 推当天未完成事项
   ctx.effect(() => {
     const tick = () => { autoPushTick().catch(() => {}) }
@@ -209,8 +243,13 @@ export function apply(ctx) {
               send(res, 400, { error: 'bad url' })
               return
             }
-            if (pathname !== '/dsh-gongzuotai/data' && pathname !== '/dsh-gongzuotai/push') {
+            if (pathname !== '/dsh-gongzuotai/data' && pathname !== '/dsh-gongzuotai/push' && pathname !== '/dsh-gongzuotai/probe') {
               send(res, 404, { error: 'not found' })
+              return
+            }
+
+            if (pathname === '/dsh-gongzuotai/probe') {
+              send(res, 200, probeContext(ctx))
               return
             }
 

@@ -18,3 +18,6 @@ notify-state.json
 
 # git 凭据提示误产生的设备名文件
 CON
+
+# 能力探针输出（本机诊断）
+capability-probe.json
