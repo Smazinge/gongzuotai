@@ -167,7 +167,17 @@ ${SCOPE} .auto-opts select.ao-in{flex:0 0 auto;width:82px}
 @media (max-width: 880px){${SCOPE} .auto-opts{grid-template-columns:minmax(0,1fr)}}
 `
 
-const patched = THEME_VARS + css + DARK_LAYER + AUTO_LAYOUT + `\n${SCOPE}{min-height:100%;overflow-y:auto}\n${SCOPE} .wrap{padding-bottom:28px}`
+const COLLAPSIBLE = `
+${SCOPE} .auto-card-h{display:flex;align-items:center;gap:8px}
+${SCOPE} .auto-card-h h2{flex:0 0 auto}
+${SCOPE} .auto-card-sub{margin-left:auto;min-width:0;text-align:right}
+${SCOPE} .auto-collapse-btn{flex:0 0 auto;white-space:nowrap}
+${SCOPE} .card-collapse-btn{flex:0 0 auto;white-space:nowrap;margin-left:auto}
+${SCOPE} .auto-content{margin-top:12px}
+@media (max-width: 680px){${SCOPE} .auto-card-sub{display:none}}
+`
+
+const patched = THEME_VARS + css + DARK_LAYER + AUTO_LAYOUT + COLLAPSIBLE + `\n${SCOPE}{min-height:100%;overflow-y:auto}\n${SCOPE} .wrap{padding-bottom:28px}`
 
 const template = readFileSync(join(here, 'client.template.js'), 'utf8')
 const algo = readFileSync(join(here, 'algo.js'), 'utf8')

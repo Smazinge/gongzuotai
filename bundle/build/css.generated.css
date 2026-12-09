@@ -96,5 +96,13 @@ html[data-gzt-theme="dark"] .gzt-root .input,html[data-gzt-theme="dark"] .gzt-ro
 .gzt-root .auto-opts select.ao-in{flex:0 0 auto;width:82px}
 @media (max-width: 880px){.gzt-root .auto-opts{grid-template-columns:minmax(0,1fr)}}
 
+.gzt-root .auto-card-h{display:flex;align-items:center;gap:8px}
+.gzt-root .auto-card-h h2{flex:0 0 auto}
+.gzt-root .auto-card-sub{margin-left:auto;min-width:0;text-align:right}
+.gzt-root .auto-collapse-btn{flex:0 0 auto;white-space:nowrap}
+.gzt-root .card-collapse-btn{flex:0 0 auto;white-space:nowrap;margin-left:auto}
+.gzt-root .auto-content{margin-top:12px}
+@media (max-width: 680px){.gzt-root .auto-card-sub{display:none}}
+
 .gzt-root{min-height:100%;overflow-y:auto}
 .gzt-root .wrap{padding-bottom:28px}

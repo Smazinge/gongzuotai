@@ -92,7 +92,8 @@ __GZT_ALGO__
       return h('div', { className: 'card-h' },
         props.icon || null,
         h('h2', null, props.title),
-        props.sub ? h('span', { className: 'sub' }, props.sub) : null)
+        props.sub ? h('span', { className: 'sub' }, props.sub) : null,
+        props.action || null)
     }
 
     /* ======================= 本机存储 ======================= */
@@ -147,6 +148,29 @@ __GZT_ALGO__
       const [autoM, setAutoM] = useState(now.getMonth() + 1)
       const [cfg, setCfg] = useState({ 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 视频: 1, 会议: 1, 世家商务会: 1, 住德店东会: 1 })
       const [meta, setMeta] = useState({})
+      const [collapsed, setCollapsed] = useState(function () {
+        try {
+          const saved = JSON.parse(localStorage.getItem('dsh_gongzuotai_collapsed_v1') || '{}') || {}
+          // 从旧版自动排期折叠键迁移一次
+          if (!('auto' in saved) && localStorage.getItem('dsh_gongzuotai_auto_collapsed_v1') === '1') saved.auto = true
+          return saved
+        } catch (_e) { return {} }
+      })
+      const toggleCard = useCallback(function (key) {
+        setCollapsed(function (prev) {
+          const next = Object.assign({}, prev)
+          next[key] = !prev[key]
+          try { localStorage.setItem('dsh_gongzuotai_collapsed_v1', JSON.stringify(next)) } catch (_e) {}
+          return next
+        })
+      }, [])
+      const collapseBtn = function (key) {
+        return h('button', {
+          className: 'btn mini card-collapse-btn',
+          'aria-expanded': !collapsed[key],
+          onClick: function () { toggleCard(key) }
+        }, collapsed[key] ? '展开' : '收起')
+      }
       const [preview, setPreview] = useState([])
       const [toast, setToast] = useState('')
       const [form, setForm] = useState({ name: '', type: '', date: '', status: '待策划', mat: '', note: '', owner: '' })
@@ -440,32 +464,34 @@ __GZT_ALGO__
       const autoRest = restInfoOfMonth(autoY, autoM)
       const autoWorkdays = workdayCountOfMonth(autoY, autoM)
       const autoCard = h('div', { className: 'card' },
-        h(CardHead, {
-          icon: h(Icon, { name: 'spark' }),
-          title: '自动排期',
-          sub: autoY + ' 年 ' + autoM + ' 月应休 ' + autoRest.quota + ' 天：' + autoRest.label +
-            (autoRest.head ? '（月初上班）' : '') + (autoRest.sprint ? '（末周上班）' : '')
-        }),
-        h('div', { className: 'auto-month' },
-          h(ArrowBtn, { dir: 'l', label: '上个月', onClick: function () { let m = autoM - 1, y = autoY; if (m < 1) { m = 12; y -= 1 } setAutoY(y); setAutoM(m) } }),
-          h('span', { className: 'auto-mlabel' }, autoY + ' 年 ' + autoM + ' 月'),
-          h(ArrowBtn, { dir: 'r', label: '下个月', onClick: function () { let m = autoM + 1, y = autoY; if (m > 12) { m = 1; y += 1 } setAutoY(y); setAutoM(m) } }),
-          h('span', { className: 'auto-hint' }, '工作日 ' + autoWorkdays + ' 天 · 周一 ' + (workdaysByDow(autoY, autoM)[1] || []).length + ' 个')),
-        h('div', { className: 'auto-opts' }, autoOpts),
-        h('div', { className: 'form-actions' },
-          h('button', {
-            className: 'btn pri',
-            onClick: function () { setPreview(buildAutoPlan(autoY, autoM, cfg, meta, { notBefore: todayStr() })) }
-          }, '生成排期预览'),
-          h('button', {
-            className: 'btn ghost',
-            onClick: function () {
-              setPreview([])
-              setCfg({ 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 视频: 1, 会议: 1, 世家商务会: 1, 住德店东会: 1 })
-              setMeta({})
-            }
-          }, '重选')),
-        previewBlock)
+        h('div', { className: 'card-h auto-card-h' },
+          h(Icon, { name: 'spark' }),
+          h('h2', null, '自动排期'),
+          h('span', { className: 'sub auto-card-sub' },
+            autoY + ' 年 ' + autoM + ' 月应休 ' + autoRest.quota + ' 天：' + autoRest.label +
+            (autoRest.head ? '（月初上班）' : '') + (autoRest.sprint ? '（末周上班）' : '')),
+          collapseBtn('auto')),
+        collapsed.auto ? null : h('div', { className: 'auto-content' },
+          h('div', { className: 'auto-month' },
+            h(ArrowBtn, { dir: 'l', label: '上个月', onClick: function () { let m = autoM - 1, y = autoY; if (m < 1) { m = 12; y -= 1 } setAutoY(y); setAutoM(m) } }),
+            h('span', { className: 'auto-mlabel' }, autoY + ' 年 ' + autoM + ' 月'),
+            h(ArrowBtn, { dir: 'r', label: '下个月', onClick: function () { let m = autoM + 1, y = autoY; if (m > 12) { m = 1; y += 1 } setAutoY(y); setAutoM(m) } }),
+            h('span', { className: 'auto-hint' }, '工作日 ' + autoWorkdays + ' 天 · 周一 ' + (workdaysByDow(autoY, autoM)[1] || []).length + ' 个')),
+          h('div', { className: 'auto-opts' }, autoOpts),
+          h('div', { className: 'form-actions' },
+            h('button', {
+              className: 'btn pri',
+              onClick: function () { setPreview(buildAutoPlan(autoY, autoM, cfg, meta, { notBefore: todayStr() })) }
+            }, '生成排期预览'),
+            h('button', {
+              className: 'btn ghost',
+              onClick: function () {
+                setPreview([])
+                setCfg({ 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 视频: 1, 会议: 1, 世家商务会: 1, 住德店东会: 1 })
+                setMeta({})
+              }
+            }, '重选')),
+          previewBlock))
 
       /* ---------- 日历 ---------- */
       const legend = TYPES.filter(function (t) { return counts[t.name] }).map(function (t) {
@@ -475,37 +501,44 @@ __GZT_ALGO__
       })
 
       const calCard = h('div', { className: 'card' },
-        h('div', { className: 'mnav' },
-          h('div', { className: 'mtitle' },
-            viewY + ' 年 ' + viewM + ' 月',
-            h('small', null, fests.length ? fests.slice(0, 3).map(function (f) { return f.name }).join(' · ') : '')),
-          h(ArrowBtn, { dir: 'l', label: '上个月', onClick: function () { shiftMonth(-1) } }),
-          h(TodayBtn, {
-            onClick: function () { const d = new Date(); setViewY(d.getFullYear()); setViewM(d.getMonth() + 1); setSelDate(''); setScope('day') }
-          }),
-          h(ArrowBtn, { dir: 'r', label: '下个月', onClick: function () { shiftMonth(1) } })),
-        h('div', { className: 'cal-head' }, WEEK.map(function (w) { return h('div', { key: w }, w) })),
-        h('div', { className: 'cal-grid' },
-          cells.map(function (c, idx) {
-            if (!c) return h('div', { key: 'e' + idx, className: 'cell out' })
-            const isToday = c.ds === todayStr()
-            const isSel = c.ds === selDate
-            let cls = 'cell'
-            if (isToday) cls += ' today'
-            if (isSel) cls += ' sel'
-            const kinds = []
-            c.list.forEach(function (i) { const t = typeOf(i); if (kinds.indexOf(t) === -1) kinds.push(t) })
-            return h('div', {
-              key: c.ds,
-              className: cls,
-              onClick: function () { setSelDate(c.ds); setScope('day'); setTab('overview') }
-            },
-              h('span', { className: 'cell-n' }, String(c.d)),
-              h('div', { className: 'dots' }, kinds.slice(0, 4).map(function (t) {
-                return h('i', { key: t, className: 'cd', style: { background: TYPE_COLOR[t] || '#98a2b3' } })
-              })))
-          })),
-        legend.length ? h('div', { className: 'mixrow' }, legend) : null)
+        h(CardHead, {
+          icon: h(Icon, { name: 'cal' }),
+          title: '日历',
+          sub: viewY + ' 年 ' + viewM + ' 月',
+          action: collapseBtn('calendar')
+        }),
+        collapsed.calendar ? null : h('div', null,
+          h('div', { className: 'mnav' },
+            h('div', { className: 'mtitle' },
+              viewY + ' 年 ' + viewM + ' 月',
+              h('small', null, fests.length ? fests.slice(0, 3).map(function (f) { return f.name }).join(' · ') : '')),
+            h(ArrowBtn, { dir: 'l', label: '上个月', onClick: function () { shiftMonth(-1) } }),
+            h(TodayBtn, {
+              onClick: function () { const d = new Date(); setViewY(d.getFullYear()); setViewM(d.getMonth() + 1); setSelDate(''); setScope('day') }
+            }),
+            h(ArrowBtn, { dir: 'r', label: '下个月', onClick: function () { shiftMonth(1) } })),
+          h('div', { className: 'cal-head' }, WEEK.map(function (w) { return h('div', { key: w }, w) })),
+          h('div', { className: 'cal-grid' },
+            cells.map(function (c, idx) {
+              if (!c) return h('div', { key: 'e' + idx, className: 'cell out' })
+              const isToday = c.ds === todayStr()
+              const isSel = c.ds === selDate
+              let cls = 'cell'
+              if (isToday) cls += ' today'
+              if (isSel) cls += ' sel'
+              const kinds = []
+              c.list.forEach(function (i) { const t = typeOf(i); if (kinds.indexOf(t) === -1) kinds.push(t) })
+              return h('div', {
+                key: c.ds,
+                className: cls,
+                onClick: function () { setSelDate(c.ds); setScope('day'); setTab('overview') }
+              },
+                h('span', { className: 'cell-n' }, String(c.d)),
+                h('div', { className: 'dots' }, kinds.slice(0, 4).map(function (t) {
+                  return h('i', { key: t, className: 'cd', style: { background: TYPE_COLOR[t] || '#98a2b3' } })
+                })))
+            })),
+          legend.length ? h('div', { className: 'mixrow' }, legend) : null))
 
       /* ---------- 当月汇总 ---------- */
       const stats = [
@@ -518,9 +551,10 @@ __GZT_ALGO__
         h(CardHead, {
           icon: h(Icon, { name: 'chart' }),
           title: '当月汇总',
-          sub: viewM + ' 月共 ' + monthItems.length + ' 项'
+          sub: viewM + ' 月共 ' + monthItems.length + ' 项',
+          action: collapseBtn('summary')
         }),
-        h('div', { className: 'stats' }, stats.map(function (s) {
+        collapsed.summary ? null : h('div', { className: 'stats' }, stats.map(function (s) {
           return h('div', { key: s.label, className: 'st-box' },
             h('b', null, String(s.value)),
             h('span', null, s.label))
@@ -546,11 +580,12 @@ __GZT_ALGO__
         h(CardHead, {
           icon: h(Icon, { name: 'spark' }),
           title: '节日节气',
-          sub: fests.length ? '本月 ' + fests.length + ' 个节点' : ''
+          sub: fests.length ? '本月 ' + fests.length + ' 个节点' : '',
+          action: collapseBtn('festivals')
         }),
-        fests.length === 0
+        collapsed.festivals ? null : (fests.length === 0
           ? h('div', { className: 'empty' }, '本月没有节气或大节日')
-          : festRows)
+          : festRows))
 
       /* ---------- 事项清单 ---------- */
       const chips = h('div', { className: 'chips' },
@@ -601,11 +636,13 @@ __GZT_ALGO__
         h(CardHead, {
           icon: h(Icon, { name: 'list' }),
           title: '事项清单',
-          sub: scoped.length + ' 项'
+          sub: scoped.length + ' 项',
+          action: collapseBtn('list')
         }),
-        chips,
-        typeChips,
-        h('div', { style: { marginTop: 8 } }, listBody))
+        collapsed.list ? null : h('div', null,
+          chips,
+          typeChips,
+          h('div', { style: { marginTop: 8 } }, listBody)))
 
       /* ---------- 新增事项 ---------- */
       const formCard = h('div', { className: 'card' },
