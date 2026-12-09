@@ -154,7 +154,20 @@ html[data-gzt-theme="dark"] ${SCOPE} .input,html[data-gzt-theme="dark"] ${SCOPE}
 `
 
 // 面板里没有页面级滚动，交给根容器铺满并自己滚。
-const patched = THEME_VARS + css + DARK_LAYER + `\n${SCOPE}{min-height:100%;overflow-y:auto}\n${SCOPE} .wrap{padding-bottom:28px}`
+// 自动排期每行加了名称与日期输入框后，右列会被顶出卡片；这里约束收缩与换行。
+// 网格列用 minmax(0,1fr) 允许收缩，输入框可缩，控件组靠右，过窄时整行换行。
+const AUTO_LAYOUT = `
+${SCOPE} .auto-opts{grid-template-columns:repeat(2,minmax(0,1fr))}
+${SCOPE} .auto-opts .ao{min-width:0;flex-wrap:wrap;row-gap:6px}
+${SCOPE} .auto-opts .ao-name{flex:0 1 auto;min-width:0}
+${SCOPE} .auto-opts .ao-in{flex:1 1 56px;min-width:0;width:auto}
+${SCOPE} .auto-opts .ao-in.date{flex:0 1 104px;min-width:92px;width:104px}
+${SCOPE} .auto-opts .ao-ctl{flex:0 0 auto;margin-left:auto}
+${SCOPE} .auto-opts select.ao-in{flex:0 0 auto;width:82px}
+@media (max-width: 880px){${SCOPE} .auto-opts{grid-template-columns:minmax(0,1fr)}}
+`
+
+const patched = THEME_VARS + css + DARK_LAYER + AUTO_LAYOUT + `\n${SCOPE}{min-height:100%;overflow-y:auto}\n${SCOPE} .wrap{padding-bottom:28px}`
 
 const template = readFileSync(join(here, 'client.template.js'), 'utf8')
 const algo = readFileSync(join(here, 'algo.js'), 'utf8')

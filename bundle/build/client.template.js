@@ -391,7 +391,7 @@ __GZT_ALGO__
             className: 'ao-in date',
             type: 'date',
             value: metaVal.date || '',
-            style: { width: '112px', height: '26px', border: '1px solid var(--gzt-border)', borderRadius: '7px', background: 'var(--gzt-surface)', color: 'var(--gzt-text)', fontSize: '12px', padding: '0 6px' },
+            style: { height: '26px', border: '1px solid var(--gzt-border)', borderRadius: '7px', background: 'var(--gzt-surface)', color: 'var(--gzt-text)', fontSize: '12px', padding: '0 6px' },
             onChange: function (e) {
               setMeta(Object.assign({}, meta, { [tp]: Object.assign({}, metaVal, { date: e.target.value }) }))
             }
@@ -401,7 +401,7 @@ __GZT_ALGO__
               className: 'ao-in',
               title: '结尾视频方向（二选一）',
               value: metaVal.ending || 'ai',
-              style: { width: '86px', height: '26px', border: '1px solid var(--gzt-border)', borderRadius: '7px', background: 'var(--gzt-surface)', color: 'var(--gzt-text)', fontSize: '12px', padding: '0 4px' },
+              style: { height: '26px', border: '1px solid var(--gzt-border)', borderRadius: '7px', background: 'var(--gzt-surface)', color: 'var(--gzt-text)', fontSize: '12px', padding: '0 4px' },
               onChange: function (e) {
                 setMeta(Object.assign({}, meta, { [tp]: Object.assign({}, metaVal, { ending: e.target.value }) }))
               }
