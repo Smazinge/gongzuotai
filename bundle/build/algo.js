@@ -150,7 +150,7 @@ var LUNAR_INFO = [
 
     /* ===================== 工作日与排期 ===================== */
     var AUTO_RULES = {
-      招聘海报: { dow: 1, lead: 0, mat: '主视觉 1 张、朋友圈九宫格 9 张、招聘长图' },
+      招聘海报: { free: true, lead: 0, mat: '主视觉 1 张、朋友圈九宫格 9 张、招聘长图' },
       加盟海报: { dow: 3, lead: 0, mat: '签约海报、门店形象照、恭喜图' },
       节日节气: { festival: true, lead: 1, mat: '主视觉海报 1 张' },
       活动: { dow: 5, lead: 3, mat: '签到板、易拉宝 2 个、H5 报名页、伴手礼' },
@@ -417,11 +417,11 @@ var LUNAR_INFO = [
       { code: 'B2', group: '结尾·照片', name: '照片收集', off: -3, out: '助理交付全部照片' },
       { code: 'B3', group: '结尾·照片', name: '获奖名单到手', off: -2, out: '制作助理提交的照片素材' },
       { code: 'B4', group: '结尾·照片', name: '结尾片制作完成', off: -1, out: '提交结尾视频稿件' },
-      { code: 'C1', group: '平面', name: '主题与色调', off: -25, out: '主题、主色' },
-      { code: 'C2', group: '平面', name: '主画面 / 主屏画面', off: -12, out: '设计稿' },
-      { code: 'C3', group: '平面', name: '展架 / 条幅文件', off: -9, out: '展架常规版 11 张 + 长条 9 张；条幅前后各一条 11×0.7m（黄河饭店），条幅不放 LOGO 但要加公司名' },
-      { code: 'C4', group: '平面', name: '获奖人员确定', off: -3, out: '画面加入人物，校稿发制作' },
-      { code: 'C5', group: '平面', name: '物料到货核对', off: -2, out: '到货清单逐项打勾，错误或缺件立即更换' },
+      { code: 'C1', group: '平面', name: '主题与色调', off: -5, out: '主题、主色' },
+      { code: 'C2', group: '平面', name: '主画面 / 主屏画面', off: -4, out: '设计稿' },
+      { code: 'C3', group: '平面', name: '展架 / 条幅文件', off: -3, out: '展架常规版 11 张 + 长条 9 张；条幅前后各一条 11×0.7m（黄河饭店），条幅不放 LOGO 但要加公司名' },
+      { code: 'C4', group: '平面', name: '获奖人员确定', off: -2, out: '画面加入人物，校稿发制作' },
+      { code: 'C5', group: '平面', name: '物料到货核对', off: -1, out: '到货清单逐项打勾，错误或缺件立即更换' },
       { code: 'D1', group: '临时', name: '新增专题片头', off: -18, out: '是否新增视频的结论' },
       { code: 'D2', group: '临时', name: '新增脚本', off: -11, out: '确定脚本' },
       { code: 'D3', group: '临时', name: '实拍', off: -5, out: '拍摄完成' },
@@ -434,7 +434,8 @@ var LUNAR_INFO = [
       var out = []
       var meetings = []
       if (forcedT) {
-        meetings.push({ T: forcedT, m: m })
+        // 手动指定会议日时，月份按该日期所在月算（不能用当前浏览的月份）
+        meetings.push({ T: forcedT, m: parseInt(forcedT.slice(5, 7), 10) })
       } else {
         for (var k = 0; k <= 2; k++) {
           var mm = m + k, yy = y
@@ -445,9 +446,11 @@ var LUNAR_INFO = [
       }
       meetings.forEach(function (mt) {
         SHIJIA_NODES.forEach(function (nd) {
-          var ds = addDaysStr(mt.T, nd.off)
+          var raw = addDaysStr(mt.T, nd.off)
+          // 会议当天已由 shijiaMeetingDate 避开休息日；其余节点遇休息日一律往前挪到最近工作日
+          var ds = nd.off === 0 ? raw : prevWorkday(raw)
           if (ds.slice(0, 7) !== y + '-' + pad2(m)) return
-          out.push({ date: ds, nd: nd, meetingMonth: mt.m, meetingDate: mt.T })
+          out.push({ date: ds, raw: raw, nd: nd, meetingMonth: mt.m, meetingDate: mt.T })
         })
       })
       return out
@@ -466,39 +469,52 @@ var LUNAR_INFO = [
       }
       return map
     }
-    function spreadDates(y, m, count, dow) {
+    function spreadDates(y, m, count, rule) {
       if (count <= 0) return []
-      var pool = workdaysByDow(y, m)[dow] || []
-      if (!pool.length) {
+      if (typeof rule === 'number') rule = { dow: rule }   // 兼容只传周几
+      var allWorkdays = function () {
         var all = []
         var days = new Date(y, m, 0).getDate()
         for (var i = 1; i <= days; i++) {
           var ds = y + '-' + pad2(m) + '-' + pad2(i)
           if (isWorkday(ds)) all.push(ds)
         }
-        pool = all
+        return all
       }
+      // free 类型（招聘海报）不固定星期几，直接在当月工作日里按灵活间隔铺开
+      var pool = (rule && rule.free) ? [] : (workdaysByDow(y, m)[rule.dow] || [])
+      // 该星期几的工作日不够时，改用当月全部工作日铺开，避免同一天出现多条
+      if (!pool.length || count > pool.length) pool = allWorkdays()
       if (!pool.length) return []
       var out = []
       if (count <= pool.length) {
         var step = pool.length / count
         for (var k = 0; k < count; k++) out.push(pool[Math.floor(k * step)])
       } else {
-        for (var j = 0; j < count; j++) out.push(pool[j % pool.length])
+        // 连全部工作日都不够（数量过大），只排得下的那些，不再重复同一天
+        for (var j = 0; j < pool.length; j++) out.push(pool[j])
       }
       return out
     }
 
     /** 生成某月排期候选（不含固定会议类型以外的节假日过滤）。 */
-    function buildAutoPlan(y, m, cfg, meta) {
+    function buildAutoPlan(y, m, cfg, meta, opts) {
       meta = meta || {}
+      opts = opts || {}
       var plan = []
       if (cfg['世家商务会'] !== 0) {
         var sjMeta = meta['世家商务会'] || {}
         // 世家商务会：按会议日 T 展开全部工作节点，落到本月的才排进来
+        var ending = sjMeta.ending || 'ai'   // 结尾视频方向二选一：ai | photo | both
         shijiaNodesInMonth(y, m, sjMeta.date || '').forEach(function (n) {
           var nd = n.nd
+          // 两个结尾方向互斥：选了 AI 就跳过照片组，反之亦然
+          if (ending !== 'both') {
+            if (nd.group === '结尾·AI' && ending !== 'ai') return
+            if (nd.group === '结尾·照片' && ending !== 'photo') return
+          }
           var isMeeting = nd.off === 0
+          var moved = !isMeeting && n.raw !== n.date
           plan.push({
             name: isMeeting
               ? (sjMeta.name || '世家商务会（' + n.meetingMonth + '月）')
@@ -507,7 +523,9 @@ var LUNAR_INFO = [
             date: n.date,
             node: true,
             mat: isMeeting ? '会议议程、上月经营数据看板、季度目标拆解、纪要模板' : '',
-            note: (isMeeting ? (sjMeta.date ? '手动指定会议日 ' : '会议当天') : 'T' + nd.off) + ' · ' + nd.out
+            note: (isMeeting ? (sjMeta.date ? '手动指定会议日 ' : '会议当天') : 'T' + nd.off) + ' · ' + nd.out +
+              (moved ? '（原 ' + n.raw + ' 落在休息日，已提前）' : '') +
+              (isMeeting && ending !== 'both' ? '｜结尾视频方向：' + (ending === 'photo' ? '照片素材' : 'AI') : '')
           })
         })
       }
@@ -562,7 +580,7 @@ var LUNAR_INFO = [
         var mMeta = meta[tp] || {}
         if (n <= 0 && !mMeta.date) return
         var rule = AUTO_RULES[tp]
-        var dates = mMeta.date ? [mMeta.date] : spreadDates(y, m, n, rule.dow)
+        var dates = mMeta.date ? [mMeta.date] : spreadDates(y, m, n, rule)
         dates.forEach(function (ds, idx) {
           plan.push({
             name: (mMeta.name || tp + ' ' + ds.slice(5)) + (dates.length > 1 || !mMeta.name ? ' #' + (idx + 1) : ''),
@@ -577,7 +595,7 @@ var LUNAR_INFO = [
       // 活动：提前 3 天开始准备
       if ((cfg['活动'] || 0) > 0 || (meta['活动'] || {}).date) {
         var hdMeta = meta['活动'] || {}
-        var hdDates = hdMeta.date ? [hdMeta.date] : spreadDates(y, m, cfg['活动'], AUTO_RULES['活动'].dow)
+        var hdDates = hdMeta.date ? [hdMeta.date] : spreadDates(y, m, cfg["活动"], AUTO_RULES["活动"])
         hdDates.forEach(function (ds, idx) {
           var start = snapBefore(addDaysStr(ds, -3), ds)
           var label = hdMeta.name || '活动 ' + ds.slice(5)
@@ -602,7 +620,7 @@ var LUNAR_INFO = [
       // 视频：脚本 2 天 + 拍摄 1 天 + 剪辑 1 天，环节之间空 1~2 天
       if ((cfg['视频'] || 0) > 0 || (meta['视频'] || {}).date) {
         var spMeta = meta['视频'] || {}
-        var spDates = spMeta.date ? [spMeta.date] : spreadDates(y, m, cfg['视频'], AUTO_RULES['视频'].dow)
+        var spDates = spMeta.date ? [spMeta.date] : spreadDates(y, m, cfg["视频"], AUTO_RULES["视频"])
         spDates.forEach(function (ds, idx) {
           var tag = spMeta.name || '视频 #' + (idx + 1)
           var clip = snapBefore(addDaysStr(ds, -1), ds)
@@ -620,7 +638,7 @@ var LUNAR_INFO = [
       // 会议：当天开，提前 7 天备料（提前量写在备注里）
       if ((cfg['会议'] || 0) > 0 || (meta['会议'] || {}).date) {
         var hyMeta = meta['会议'] || {}
-        var hyDates = hyMeta.date ? [hyMeta.date] : spreadDates(y, m, cfg['会议'], AUTO_RULES['会议'].dow)
+        var hyDates = hyMeta.date ? [hyMeta.date] : spreadDates(y, m, cfg["会议"], AUTO_RULES["会议"])
         hyDates.forEach(function (ds, idx) {
           plan.push({
             name: hyMeta.name || '会议 ' + ds.slice(5) + ' #' + (idx + 1),
@@ -632,5 +650,9 @@ var LUNAR_INFO = [
         })
       }
       plan.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0 })
+      // 不排过去的日期：早于 notBefore（通常为今天）的候选不进入预览
+      if (opts && opts.notBefore) {
+        plan = plan.filter(function (p) { return p.date >= opts.notBefore })
+      }
       return plan
     }

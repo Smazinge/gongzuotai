@@ -397,6 +397,18 @@ __GZT_ALGO__
             }
           }),
           h('div', { className: 'ao-ctl' },
+            tp === '世家商务会' ? h('select', {
+              className: 'ao-in',
+              title: '结尾视频方向（二选一）',
+              value: metaVal.ending || 'ai',
+              style: { width: '86px', height: '26px', border: '1px solid var(--gzt-border)', borderRadius: '7px', background: 'var(--gzt-surface)', color: 'var(--gzt-text)', fontSize: '12px', padding: '0 4px' },
+              onChange: function (e) {
+                setMeta(Object.assign({}, meta, { [tp]: Object.assign({}, metaVal, { ending: e.target.value }) }))
+              }
+            },
+              h('option', { value: 'ai' }, '结尾AI'),
+              h('option', { value: 'photo' }, '结尾照片'),
+              h('option', { value: 'both' }, '两个都排')) : null,
             h('button', {
               className: 'ao-btn',
               onClick: function () { setCfg(Object.assign({}, cfg, { [tp]: Math.max(0, cfg[tp] - 1) })) }
@@ -443,7 +455,7 @@ __GZT_ALGO__
         h('div', { className: 'form-actions' },
           h('button', {
             className: 'btn pri',
-            onClick: function () { setPreview(buildAutoPlan(autoY, autoM, cfg, meta)) }
+            onClick: function () { setPreview(buildAutoPlan(autoY, autoM, cfg, meta, { notBefore: todayStr() })) }
           }, '生成排期预览'),
           h('button', {
             className: 'btn ghost',

@@ -66,7 +66,8 @@ for (const y of list) {
 
     const plan = ctx.buildAutoPlan(y, m, CFG)
     for (const p of plan) {
-      if (!p.node && !ctx.isWorkday(p.date)) fail(`${y}-${m} ${p.name} 落在休息日 ${p.date}`)
+      // 所有候选（含会议节点）都必须落在工作日
+      if (!ctx.isWorkday(p.date)) fail(`${y}-${m} ${p.name} 落在休息日 ${p.date}`)
       const mm = p.date.slice(0, 7)
       const target = `${y}-${String(m).padStart(2, '0')}`
       const allowPrev = (p.type === '节日节气' || p.prep) && mm === prevMonth(y, m)
@@ -74,6 +75,16 @@ for (const y of list) {
       if (p.type === '节日节气' && p.date >= p.publishDate) fail(`${y}-${m} ${p.name} 出图日不在发布日之前`)
     }
     if (!plan.length) fail(`${y}-${m} 没算出任何排期`)
+  }
+}
+
+// 不排过去日期：给 notBefore 后不得出现更早的候选
+for (const y of [2026, 2027]) {
+  for (const [m, nb] of [[12, `${y}-12-09`], [3, `${y}-03-15`]]) {
+    const plan = ctx.buildAutoPlan(y, m, CFG, {}, { notBefore: nb })
+    const bad = plan.filter((p) => p.date < nb)
+    console.log(`  notBefore ${nb} → ${plan.length} 条，早于该日 ${bad.length} 条`)
+    if (bad.length) fail(`${y}-${m} 仍有过去日期：${bad.map((p) => p.date + ' ' + p.name).join('；')}`)
   }
 }
 
