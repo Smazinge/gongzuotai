@@ -12,5 +12,6 @@ pnpm-lock.yaml
 .DS_Store
 Thumbs.db
 desktop.ini
-# 推送凭据
+# 推送凭据与推送去重状态（本机运行时数据）
 notify.json
+notify-state.json
