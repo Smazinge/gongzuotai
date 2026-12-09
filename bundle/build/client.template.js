@@ -248,6 +248,17 @@ __GZT_ALGO__
         showToast('已加入排期：' + rec.name)
         setForm({ name: '', type: form.type, date: form.date, status: '待策划', mat: '', note: '', owner: '' })
       }
+      function launchItem(it) {
+        fetch('/dsh-gongzuotai/launch', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ type: typeOf(it), name: it.name, date: it.date })
+        }).then(function (r) { return r.json() }).then(function (res) {
+          if (res && res.ok) showToast('已在「' + res.workspace + '」新开会话，技能消息已就位（未出图）')
+          else showToast('联动失败：' + ((res && res.error) || '未知错误'))
+        }).catch(function (e) { showToast('联动失败：' + (e && e.message ? e.message : '网络错误')) })
+      }
+
       function startEdit(it) {
         setEditing(it.id)
         setForm({
@@ -627,6 +638,8 @@ __GZT_ALGO__
                 it.status ? h('span', null, it.status) : null,
                 it.mat ? h('span', null, it.mat) : null)),
             h('div', { style: { display: 'flex', gap: 6, flex: 'none' } },
+              ['加盟海报', '招聘海报', '节日节气', '活动'].indexOf(typeOf(it)) > -1
+                ? h('button', { className: 'btn mini pri', onClick: function () { launchItem(it) } }, '开始制作') : null,
               h('button', { className: 'btn mini', onClick: function () { startEdit(it) } }, '编辑'),
               h('button', { className: 'btn mini', onClick: function () { toggleDone(it) } }, isDone(it) ? '撤回' : '交付'),
               h('button', { className: 'btn mini danger', onClick: function () { removeItem(it) } }, '删除')))

@@ -217,6 +217,61 @@ function probeContext(ctx) {
   return out
 }
 
+/* ---------- 技能联动：按类型在工作区新开会话并发技能消息 ---------- */
+const LAUNCH_FILE = `${ROOT}/launch-map.json`
+// 内置默认；本机 launch-map.json 可覆盖（不入库）
+const DEFAULT_LAUNCH = {
+  加盟海报: { workspaceId: '1d8a5e75-ab6d-494f-8366-96ca06ce79e7', workspace: '住德加盟海报', skill: 'jiameng-haibao' },
+  招聘海报: { workspaceId: 'f6990e85-4e25-4a71-8b96-102ec30f38c0', workspace: '经纪人招聘', skill: 'zhaopin-haibao' },
+  节日节气: { workspaceId: '351612b2-d08d-4426-8838-2cffc7220a38', workspace: '节日节气', skill: 'jieri-jieqi' },
+  活动: { workspaceId: '10dab9b0-ccd3-4284-ae8d-7e6d2025c82b', workspace: '活动海报', skill: 'huodong-haibao' },
+}
+function launchMap() {
+  try {
+    if (existsSync(LAUNCH_FILE)) return Object.assign({}, DEFAULT_LAUNCH, JSON.parse(readFileSync(LAUNCH_FILE, 'utf8')) || {})
+  } catch (_error) {}
+  return DEFAULT_LAUNCH
+}
+
+/** 新开会话 + 发一条"只做准备、不出图"的技能消息。 */
+async function launchSkill(ctx, payload) {
+  const type = String((payload && payload.type) || '')
+  const map = launchMap()[type]
+  if (!map || !map.workspaceId || !map.skill) {
+    return { ok: false, error: '类型「' + type + '」还没配置联动工作区，可在 launch-map.json 里加' }
+  }
+  let gateway
+  try { gateway = ctx.get && ctx.get('typertGateway') } catch (_error) { gateway = null }
+  if (!gateway || typeof gateway.invoke !== 'function') {
+    return { ok: false, error: '宿主网关 typertGateway 不可用' }
+  }
+  let peer
+  try { const c = ctx.get && ctx.get('connection'); peer = c && c.browserPeer } catch (_error) { peer = null }
+  const base = { namespace: 'session' }
+  if (peer && typeof peer === 'object') base.peer = peer
+  let created
+  try {
+    created = await gateway.invoke({ ...base, method: 'create', args: { request: { workspaceId: map.workspaceId } } })
+  } catch (error) {
+    return { ok: false, error: '新建会话失败：' + String((error && error.message) || error) }
+  }
+  const sessionId = created && (created.sessionId || (created.value && created.value.sessionId))
+  if (!sessionId) return { ok: false, error: '新建会话没返回会话 ID', raw: created }
+
+  const name = String((payload && payload.name) || type)
+  const date = String((payload && payload.date) || '')
+  const text = '/' + map.skill + ' 本次任务：' + name + (date ? '（计划日期 ' + date + '）' : '') +
+    '。请先读取本技能并整理文案与出图参数，只做 dry-run 校验；不要调用付费出图接口，等我确认后再正式出图。'
+  const content = [{ type: 'text', text }]
+  const requestId = 'gzt-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
+  try {
+    await gateway.invoke({ ...base, method: 'prompt', args: { request: { sessionId, content, mode: 'queue', requestId } } })
+  } catch (error) {
+    return { ok: false, error: '会话已建但发送技能消息失败：' + String((error && error.message) || error), sessionId }
+  }
+  return { ok: true, sessionId, workspace: map.workspace, skill: map.skill, message: text }
+}
+
 export function apply(ctx) {
   // 只读能力探针结果落盘，供面板/外部读取
   try { writeFileSync(`${ROOT}/capability-probe.json`, JSON.stringify(probeContext(ctx), null, 2), 'utf8') } catch (_error) {}
@@ -243,8 +298,21 @@ export function apply(ctx) {
               send(res, 400, { error: 'bad url' })
               return
             }
-            if (pathname !== '/dsh-gongzuotai/data' && pathname !== '/dsh-gongzuotai/push' && pathname !== '/dsh-gongzuotai/probe') {
+            if (pathname !== '/dsh-gongzuotai/data' && pathname !== '/dsh-gongzuotai/push' && pathname !== '/dsh-gongzuotai/probe' && pathname !== '/dsh-gongzuotai/launch') {
               send(res, 404, { error: 'not found' })
+              return
+            }
+
+            if (pathname === '/dsh-gongzuotai/launch') {
+              if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }); res.end(); return }
+              try {
+                const raw = await readBody(req)
+                const body = raw === '' ? {} : JSON.parse(raw)
+                const result = await launchSkill(ctx, body)
+                send(res, 200, result)
+              } catch (error) {
+                send(res, 400, { error: String(error && error.message ? error.message : error) })
+              }
               return
             }
 
