@@ -154,6 +154,8 @@ var LUNAR_INFO = [
       加盟海报: { dow: 3, lead: 0, mat: '签约海报、门店形象照、恭喜图' },
       节日节气: { festival: true, lead: 1, mat: '主视觉海报 1 张' },
       活动: { dow: 5, lead: 3, mat: '签到板、易拉宝 2 个、H5 报名页、伴手礼' },
+      活动海报: { free: true, lead: 2, mat: '活动主题主视觉海报' },
+      爱屿获客海报: { free: true, lead: 0, mat: '一周获客海报 7 张' },
       视频: { dow: 2, lead: 7, mat: '脚本、分镜、拍摄设备' },
       会议: { dow: 3, lead: 7, mat: '会议议程、数据看板、纪要模板' }
     }
@@ -614,6 +616,52 @@ var LUNAR_INFO = [
             mat: '',
             note: '活动当天'
           })
+        })
+      }
+
+      // 活动海报：输入日期是发布日，T-2 制作；名称与日期均可覆盖
+      if ((cfg['活动海报'] || 0) > 0 || (meta['活动海报'] || {}).date) {
+        var ahMeta = meta['活动海报'] || {}
+        var ahDates = ahMeta.date ? [ahMeta.date] : spreadDates(y, m, cfg['活动海报'], AUTO_RULES['活动海报'])
+        ahDates.forEach(function (publishDate, idx) {
+          var makeDate = snapBefore(addDaysStr(publishDate, -2), publishDate)
+          var label = ahMeta.name || '活动海报 ' + publishDate.slice(5)
+          plan.push({
+            name: label + ' 制作（' + publishDate.slice(5) + ' 发布）',
+            type: '活动海报',
+            date: makeDate,
+            prep: true,
+            publishDate: publishDate,
+            mat: AUTO_RULES['活动海报'].mat,
+            note: '活动日前 2 天制作，计划发布日 ' + publishDate
+          })
+          plan.push({
+            name: label + (ahMeta.name ? '' : ' #' + (idx + 1)),
+            type: '活动海报',
+            date: publishDate,
+            publish: true,
+            mat: '',
+            note: '活动海报发布'
+          })
+        })
+      }
+
+      // 爱屿获客海报：每周一提醒、周二制作 7 张、周三发布；日期锚点为周三。
+      if ((cfg['爱屿获客海报'] || 0) > 0 || (meta['爱屿获客海报'] || {}).date) {
+        var ayMeta = meta['爱屿获客海报'] || {}
+        var releaseDays = ayMeta.date ? [ayMeta.date] : spreadDates(y, m, cfg['爱屿获客海报'], { dow: 3 })
+        releaseDays.forEach(function (releaseDate, idx) {
+          var publishDate = snapBefore(releaseDate, '')
+          // 若输入日不是周三，锚到该周最近的周三（默认候选本来就是周三）。
+          var weekday = weekdayOf(publishDate)
+          if (!ayMeta.date && weekday !== 3) publishDate = snapBefore(addDaysStr(publishDate, (3 - weekday + 7) % 7), '')
+          var makeDate = prevWorkday(addDaysStr(publishDate, -1))
+          var remindDate = prevWorkday(addDaysStr(publishDate, -2))
+          if (remindDate >= makeDate) remindDate = prevWorkday(addDaysStr(makeDate, -1))
+          var label = ayMeta.name || '爱屿获客海报（第' + (idx + 1) + '批）'
+          plan.push({ name: label + ' 提醒', type: '爱屿获客海报', date: remindDate, prep: true, publishDate: publishDate, note: '周一提醒，本批周三发布' })
+          plan.push({ name: label + ' 制作（7张）', type: '爱屿获客海报', date: makeDate, prep: true, publishDate: publishDate, mat: '一周获客海报 7 张', note: '周二一次制作一周 7 张，周三发布' })
+          plan.push({ name: label + ' 发布', type: '爱屿获客海报', date: publishDate, publish: true, mat: '', note: '周三发布本周 7 张' })
         })
       }
 

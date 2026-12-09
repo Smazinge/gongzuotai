@@ -12,7 +12,7 @@ vm.runInContext(src, ctx)
 
 const years = process.argv.slice(2).map(Number)
 const list = years.length ? years : [2026, 2027]
-const CFG = { 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 视频: 1, 会议: 1 }
+const CFG = { 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 活动海报: 1, 爱屿获客海报: 1, 视频: 1, 会议: 1 }
 const SPRINT = [3, 6, 9, 12]
 
 let failures = 0

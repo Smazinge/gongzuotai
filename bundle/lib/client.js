@@ -180,6 +180,8 @@ var LUNAR_INFO = [
       加盟海报: { dow: 3, lead: 0, mat: '签约海报、门店形象照、恭喜图' },
       节日节气: { festival: true, lead: 1, mat: '主视觉海报 1 张' },
       活动: { dow: 5, lead: 3, mat: '签到板、易拉宝 2 个、H5 报名页、伴手礼' },
+      活动海报: { free: true, lead: 2, mat: '活动主题主视觉海报' },
+      爱屿获客海报: { free: true, lead: 0, mat: '一周获客海报 7 张' },
       视频: { dow: 2, lead: 7, mat: '脚本、分镜、拍摄设备' },
       会议: { dow: 3, lead: 7, mat: '会议议程、数据看板、纪要模板' }
     }
@@ -643,6 +645,52 @@ var LUNAR_INFO = [
         })
       }
 
+      // 活动海报：输入日期是发布日，T-2 制作；名称与日期均可覆盖
+      if ((cfg['活动海报'] || 0) > 0 || (meta['活动海报'] || {}).date) {
+        var ahMeta = meta['活动海报'] || {}
+        var ahDates = ahMeta.date ? [ahMeta.date] : spreadDates(y, m, cfg['活动海报'], AUTO_RULES['活动海报'])
+        ahDates.forEach(function (publishDate, idx) {
+          var makeDate = snapBefore(addDaysStr(publishDate, -2), publishDate)
+          var label = ahMeta.name || '活动海报 ' + publishDate.slice(5)
+          plan.push({
+            name: label + ' 制作（' + publishDate.slice(5) + ' 发布）',
+            type: '活动海报',
+            date: makeDate,
+            prep: true,
+            publishDate: publishDate,
+            mat: AUTO_RULES['活动海报'].mat,
+            note: '活动日前 2 天制作，计划发布日 ' + publishDate
+          })
+          plan.push({
+            name: label + (ahMeta.name ? '' : ' #' + (idx + 1)),
+            type: '活动海报',
+            date: publishDate,
+            publish: true,
+            mat: '',
+            note: '活动海报发布'
+          })
+        })
+      }
+
+      // 爱屿获客海报：每周一提醒、周二制作 7 张、周三发布；日期锚点为周三。
+      if ((cfg['爱屿获客海报'] || 0) > 0 || (meta['爱屿获客海报'] || {}).date) {
+        var ayMeta = meta['爱屿获客海报'] || {}
+        var releaseDays = ayMeta.date ? [ayMeta.date] : spreadDates(y, m, cfg['爱屿获客海报'], { dow: 3 })
+        releaseDays.forEach(function (releaseDate, idx) {
+          var publishDate = snapBefore(releaseDate, '')
+          // 若输入日不是周三，锚到该周最近的周三（默认候选本来就是周三）。
+          var weekday = weekdayOf(publishDate)
+          if (!ayMeta.date && weekday !== 3) publishDate = snapBefore(addDaysStr(publishDate, (3 - weekday + 7) % 7), '')
+          var makeDate = prevWorkday(addDaysStr(publishDate, -1))
+          var remindDate = prevWorkday(addDaysStr(publishDate, -2))
+          if (remindDate >= makeDate) remindDate = prevWorkday(addDaysStr(makeDate, -1))
+          var label = ayMeta.name || '爱屿获客海报（第' + (idx + 1) + '批）'
+          plan.push({ name: label + ' 提醒', type: '爱屿获客海报', date: remindDate, prep: true, publishDate: publishDate, note: '周一提醒，本批周三发布' })
+          plan.push({ name: label + ' 制作（7张）', type: '爱屿获客海报', date: makeDate, prep: true, publishDate: publishDate, mat: '一周获客海报 7 张', note: '周二一次制作一周 7 张，周三发布' })
+          plan.push({ name: label + ' 发布', type: '爱屿获客海报', date: publishDate, publish: true, mat: '', note: '周三发布本周 7 张' })
+        })
+      }
+
       // 视频：脚本 2 天 + 拍摄 1 天 + 剪辑 1 天，环节之间空 1~2 天
       if ((cfg['视频'] || 0) > 0 || (meta['视频'] || {}).date) {
         var spMeta = meta['视频'] || {}
@@ -690,6 +738,8 @@ var LUNAR_INFO = [
       { name: '加盟海报', tab: 'jm', color: '#7a5af8' },
       { name: '节日节气', tab: 'jr', color: '#f79009' },
       { name: '活动', tab: 'hd', color: '#d92d20' },
+      { name: '活动海报', tab: 'hbp', color: '#e85a71' },
+      { name: '爱屿获客海报', tab: 'ayh', color: '#e86aa8' },
       { name: '视频', tab: 'sp', color: '#06aed4' },
       { name: '会议', tab: 'hy', color: '#12b76a' },
       { name: '世家商务会', tab: 'sj', color: '#0e7490' },
@@ -701,6 +751,7 @@ var LUNAR_INFO = [
 
     const STATUSES = ['待策划', '制作中', '已交付']
     const WEEK = ['一', '二', '三', '四', '五', '六', '日']
+    const LAUNCH_TYPES = ['加盟海报', '招聘海报', '节日节气', '活动', '活动海报', '爱屿获客海报']
 
     /* ======================= 图标（内联 SVG） ======================= */
     function Icon(props) {
@@ -804,7 +855,7 @@ var LUNAR_INFO = [
       const [tab, setTab] = useState('overview')
       const [autoY, setAutoY] = useState(now.getFullYear())
       const [autoM, setAutoM] = useState(now.getMonth() + 1)
-      const [cfg, setCfg] = useState({ 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 视频: 1, 会议: 1, 世家商务会: 1, 住德店东会: 1 })
+      const [cfg, setCfg] = useState({ 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 活动海报: 1, 爱屿获客海报: 1, 视频: 1, 会议: 1, 世家商务会: 1, 住德店东会: 1 })
       const [meta, setMeta] = useState({})
       const [collapsed, setCollapsed] = useState(function () {
         try {
@@ -1061,7 +1112,10 @@ var LUNAR_INFO = [
                   h('span', { style: { color: TYPE_COLOR[typeOf(it)] } }, typeOf(it)),
                   late ? h('span', { className: 'tag-od' }, '逾期') : null,
                   it.status ? h('span', { className: 'tag-soon' }, it.status) : null)),
-              h('button', { className: 'btn ok mini', onClick: function () { toggleDone(it) } }, '标记交付'))
+              h('div', { style: { display: 'flex', gap: 6, flex: 'none' } },
+                LAUNCH_TYPES.indexOf(typeOf(it)) > -1
+                  ? h('button', { className: 'btn pri mini', onClick: function () { launchItem(it) } }, '一键制作') : null,
+                h('button', { className: 'btn ok mini', onClick: function () { toggleDone(it) } }, '标记交付')))
           }))
 
       /* ---------- 自动排期 ---------- */
@@ -1156,7 +1210,7 @@ var LUNAR_INFO = [
               className: 'btn ghost',
               onClick: function () {
                 setPreview([])
-                setCfg({ 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 视频: 1, 会议: 1, 世家商务会: 1, 住德店东会: 1 })
+                setCfg({ 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 活动海报: 1, 爱屿获客海报: 1, 视频: 1, 会议: 1, 世家商务会: 1, 住德店东会: 1 })
                 setMeta({})
               }
             }, '重选')),
@@ -1296,7 +1350,7 @@ var LUNAR_INFO = [
                 it.status ? h('span', null, it.status) : null,
                 it.mat ? h('span', null, it.mat) : null)),
             h('div', { style: { display: 'flex', gap: 6, flex: 'none' } },
-              ['加盟海报', '招聘海报', '节日节气', '活动'].indexOf(typeOf(it)) > -1
+              LAUNCH_TYPES.indexOf(typeOf(it)) > -1
                 ? h('button', { className: 'btn mini pri', onClick: function () { launchItem(it) } }, '开始制作') : null,
               h('button', { className: 'btn mini', onClick: function () { startEdit(it) } }, '编辑'),
               h('button', { className: 'btn mini', onClick: function () { toggleDone(it) } }, isDone(it) ? '撤回' : '交付'),

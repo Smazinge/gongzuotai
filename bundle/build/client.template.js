@@ -32,6 +32,8 @@ __GZT_ALGO__
       { name: '加盟海报', tab: 'jm', color: '#7a5af8' },
       { name: '节日节气', tab: 'jr', color: '#f79009' },
       { name: '活动', tab: 'hd', color: '#d92d20' },
+      { name: '活动海报', tab: 'hbp', color: '#e85a71' },
+      { name: '爱屿获客海报', tab: 'ayh', color: '#e86aa8' },
       { name: '视频', tab: 'sp', color: '#06aed4' },
       { name: '会议', tab: 'hy', color: '#12b76a' },
       { name: '世家商务会', tab: 'sj', color: '#0e7490' },
@@ -43,6 +45,7 @@ __GZT_ALGO__
 
     const STATUSES = ['待策划', '制作中', '已交付']
     const WEEK = ['一', '二', '三', '四', '五', '六', '日']
+    const LAUNCH_TYPES = ['加盟海报', '招聘海报', '节日节气', '活动', '活动海报', '爱屿获客海报']
 
     /* ======================= 图标（内联 SVG） ======================= */
     function Icon(props) {
@@ -146,7 +149,7 @@ __GZT_ALGO__
       const [tab, setTab] = useState('overview')
       const [autoY, setAutoY] = useState(now.getFullYear())
       const [autoM, setAutoM] = useState(now.getMonth() + 1)
-      const [cfg, setCfg] = useState({ 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 视频: 1, 会议: 1, 世家商务会: 1, 住德店东会: 1 })
+      const [cfg, setCfg] = useState({ 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 活动海报: 1, 爱屿获客海报: 1, 视频: 1, 会议: 1, 世家商务会: 1, 住德店东会: 1 })
       const [meta, setMeta] = useState({})
       const [collapsed, setCollapsed] = useState(function () {
         try {
@@ -403,7 +406,10 @@ __GZT_ALGO__
                   h('span', { style: { color: TYPE_COLOR[typeOf(it)] } }, typeOf(it)),
                   late ? h('span', { className: 'tag-od' }, '逾期') : null,
                   it.status ? h('span', { className: 'tag-soon' }, it.status) : null)),
-              h('button', { className: 'btn ok mini', onClick: function () { toggleDone(it) } }, '标记交付'))
+              h('div', { style: { display: 'flex', gap: 6, flex: 'none' } },
+                LAUNCH_TYPES.indexOf(typeOf(it)) > -1
+                  ? h('button', { className: 'btn pri mini', onClick: function () { launchItem(it) } }, '一键制作') : null,
+                h('button', { className: 'btn ok mini', onClick: function () { toggleDone(it) } }, '标记交付')))
           }))
 
       /* ---------- 自动排期 ---------- */
@@ -498,7 +504,7 @@ __GZT_ALGO__
               className: 'btn ghost',
               onClick: function () {
                 setPreview([])
-                setCfg({ 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 视频: 1, 会议: 1, 世家商务会: 1, 住德店东会: 1 })
+                setCfg({ 招聘海报: 2, 加盟海报: 1, 节日节气: 2, 活动: 1, 活动海报: 1, 爱屿获客海报: 1, 视频: 1, 会议: 1, 世家商务会: 1, 住德店东会: 1 })
                 setMeta({})
               }
             }, '重选')),
@@ -638,7 +644,7 @@ __GZT_ALGO__
                 it.status ? h('span', null, it.status) : null,
                 it.mat ? h('span', null, it.mat) : null)),
             h('div', { style: { display: 'flex', gap: 6, flex: 'none' } },
-              ['加盟海报', '招聘海报', '节日节气', '活动'].indexOf(typeOf(it)) > -1
+              LAUNCH_TYPES.indexOf(typeOf(it)) > -1
                 ? h('button', { className: 'btn mini pri', onClick: function () { launchItem(it) } }, '开始制作') : null,
               h('button', { className: 'btn mini', onClick: function () { startEdit(it) } }, '编辑'),
               h('button', { className: 'btn mini', onClick: function () { toggleDone(it) } }, isDone(it) ? '撤回' : '交付'),
