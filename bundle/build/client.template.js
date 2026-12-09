@@ -368,13 +368,36 @@ __GZT_ALGO__
       const syncText = loading ? '读取中…' : where === 'file' ? '已连本机数据' : '本机浏览器存储'
       const syncCls = loading ? 'dot wait' : where === 'file' ? 'dot' : 'dot off'
 
-      const tabbar = h('div', { className: 'tabbar' },
-        h('button', { key: 'ov', className: tab === 'overview' ? 'tab on' : 'tab', onClick: function () { setTab('overview') } }, '总览'),
+      // 标签栏横向滚动：滚轮上下滚也能当左右滑；选中后自动把该标签滚进可视区。
+      function scrollTabIntoView(e) {
+        try {
+          const el = e && e.currentTarget
+          if (el && typeof el.scrollIntoView === 'function') {
+            el.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' })
+          }
+        } catch (_e) { /* 老环境不支持平滑滚动就算了 */ }
+      }
+      const tabbar = h('div', {
+        className: 'tabbar',
+        onWheel: function (e) {
+          const el = e.currentTarget
+          if (!el) return
+          if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+            el.scrollLeft += e.deltaY
+            if (e.cancelable) e.preventDefault()
+          }
+        }
+      },
+        h('button', {
+          key: 'ov',
+          className: tab === 'overview' ? 'tab on' : 'tab',
+          onClick: function (e) { setTab('overview'); scrollTabIntoView(e) }
+        }, '总览'),
         TYPES.map(function (t) {
           return h('button', {
             key: t.tab,
             className: tab === t.tab ? 'tab on' : 'tab',
-            onClick: function () { setTab(t.tab); setTypeFilter(t.name) }
+            onClick: function (e) { setTab(t.tab); setTypeFilter(t.name); scrollTabIntoView(e) }
           },
             h('i', { className: 'tb-dot', style: { background: t.color } }),
             t.name,

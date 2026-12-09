@@ -104,5 +104,12 @@ html[data-gzt-theme="dark"] .gzt-root .input,html[data-gzt-theme="dark"] .gzt-ro
 .gzt-root .auto-content{margin-top:12px}
 @media (max-width: 680px){.gzt-root .auto-card-sub{display:none}}
 
+.gzt-root .tabbar{scrollbar-width:thin;scrollbar-color:var(--gzt-border) transparent;padding-bottom:10px}
+.gzt-root .tabbar::-webkit-scrollbar{display:block;height:6px}
+.gzt-root .tabbar::-webkit-scrollbar-track{background:transparent}
+.gzt-root .tabbar::-webkit-scrollbar-thumb{background:var(--gzt-border);border-radius:3px}
+.gzt-root .tabbar::-webkit-scrollbar-thumb:hover{background:var(--gzt-caption)}
+.gzt-root .tabbar > *{flex:0 0 auto}
+
 .gzt-root{min-height:100%;overflow-y:auto}
 .gzt-root .wrap{padding-bottom:28px}

@@ -167,6 +167,17 @@ ${SCOPE} .auto-opts select.ao-in{flex:0 0 auto;width:82px}
 @media (max-width: 880px){${SCOPE} .auto-opts{grid-template-columns:minmax(0,1fr)}}
 `
 
+// 类型标签栏：原样式能横向滚动但把滚动条藏了，右侧标签看起来像被裁掉。
+// 这里显式给出细滚动条，并补左右边距渐隐提示还能往右滑。
+const TABBAR_SCROLL = `
+${SCOPE} .tabbar{scrollbar-width:thin;scrollbar-color:var(--gzt-border) transparent;padding-bottom:10px}
+${SCOPE} .tabbar::-webkit-scrollbar{display:block;height:6px}
+${SCOPE} .tabbar::-webkit-scrollbar-track{background:transparent}
+${SCOPE} .tabbar::-webkit-scrollbar-thumb{background:var(--gzt-border);border-radius:3px}
+${SCOPE} .tabbar::-webkit-scrollbar-thumb:hover{background:var(--gzt-caption)}
+${SCOPE} .tabbar > *{flex:0 0 auto}
+`
+
 const COLLAPSIBLE = `
 ${SCOPE} .auto-card-h{display:flex;align-items:center;gap:8px}
 ${SCOPE} .auto-card-h h2{flex:0 0 auto}
@@ -177,7 +188,7 @@ ${SCOPE} .auto-content{margin-top:12px}
 @media (max-width: 680px){${SCOPE} .auto-card-sub{display:none}}
 `
 
-const patched = THEME_VARS + css + DARK_LAYER + AUTO_LAYOUT + COLLAPSIBLE + `\n${SCOPE}{min-height:100%;overflow-y:auto}\n${SCOPE} .wrap{padding-bottom:28px}`
+const patched = THEME_VARS + css + DARK_LAYER + AUTO_LAYOUT + COLLAPSIBLE + TABBAR_SCROLL + `\n${SCOPE}{min-height:100%;overflow-y:auto}\n${SCOPE} .wrap{padding-bottom:28px}`
 
 const template = readFileSync(join(here, 'client.template.js'), 'utf8')
 const algo = readFileSync(join(here, 'algo.js'), 'utf8')
