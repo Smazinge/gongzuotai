@@ -1376,7 +1376,9 @@ var LUNAR_INFO = [
               LAUNCH_TYPES.indexOf(typeOf(it)) > -1
                 ? h('button', { className: 'btn mini pri', onClick: function () { launchItem(it) } }, '开始制作') : null,
               h('button', { className: 'btn mini', onClick: function () { startEdit(it) } }, '编辑'),
-              h('button', { className: 'btn mini', onClick: function () { toggleDone(it) } }, isDone(it) ? '撤回' : '交付'),
+              h('button', isDone(it)
+                ? { className: 'btn mini ok', title: '点击撤回为待策划', onClick: function () { toggleDone(it) } }
+                : { className: 'btn mini', onClick: function () { toggleDone(it) } }, isDone(it) ? '已完成' : '交付'),
               h('button', { className: 'btn mini danger', onClick: function () { removeItem(it) } }, '删除')))
         })
 
