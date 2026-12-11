@@ -20,7 +20,9 @@ const ROOT = 'H:/DSH/space/工作台'
 const DATA_FILE = `${ROOT}/data.json`
 const NOTIFY_FILE = `${ROOT}/notify.json`
 
-/** 推送配置：{ token, enable }；没有文件就当未配置。 */
+/** 推送配置：{ token, enable }；没有文件就当未配置。
+ *  总开关历史上两种写法都出现过（enable / enabled），读的时候一并认，
+ *  否则写 enable:false 会被当成没关。 */
 function readNotify() {
   try {
     if (!existsSync(NOTIFY_FILE)) return {}
@@ -65,7 +67,7 @@ function dueList() {
 /** 定时推送：到点（默认 11:30 / 16:30）汇总当天未完成事项，每天每个时段只推一次。 */
 export async function autoPushTick() {
   const cfg = readNotify()
-  if (!cfg.token || cfg.enabled === false) return { skipped: 'no-config' }
+  if (!cfg.token || cfg.enable === false || cfg.enabled === false) return { skipped: 'no-config' }
   const sched = cfg.schedule || {}
   if (sched.enabled === false) return { skipped: 'schedule-off' }
   const times = Array.isArray(sched.times) && sched.times.length ? sched.times : ['11:30', '16:30']

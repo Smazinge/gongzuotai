@@ -4,12 +4,16 @@
  * 用法：node build/build.mjs
  * 输出：../lib/client.js
  */
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
+// 原始「月度排期台」HTML 母版。这份文件已不在本机（H:\wb 整盘已删），
+// 因此下面留了降级路径：读不到它时直接沿用已生成的 css.generated.css，
+// 不再重跑 CSS 抽取，模板与算法改动照样能构建。
 const SOURCE = 'H:/wb/space/日常会话/月度排期台-源码/交付/月度排期台-可移植版.html'
+const CSS_CACHE = join(here, 'css.generated.css')
 const SCOPE = '.gzt-root'
 
 /** 从源 HTML 里取出 <style> 内容。 */
@@ -69,8 +73,8 @@ function prefixCss(css, scope) {
   return out
 }
 
-const html = readFileSync(SOURCE, 'utf8')
-let css = prefixCss(extractCss(html), SCOPE)
+const html = existsSync(SOURCE) ? readFileSync(SOURCE, 'utf8') : null
+let css = html ? prefixCss(extractCss(html), SCOPE) : ''
 
 /* ---------- 把写死的浅色改成跟随宿主主题的变量 ---------- */
 const REPLACEMENTS = [
@@ -188,7 +192,9 @@ ${SCOPE} .auto-content{margin-top:12px}
 @media (max-width: 680px){${SCOPE} .auto-card-sub{display:none}}
 `
 
-const patched = THEME_VARS + css + DARK_LAYER + AUTO_LAYOUT + COLLAPSIBLE + TABBAR_SCROLL + `\n${SCOPE}{min-height:100%;overflow-y:auto}\n${SCOPE} .wrap{padding-bottom:28px}`
+const patched = html
+  ? THEME_VARS + css + DARK_LAYER + AUTO_LAYOUT + COLLAPSIBLE + TABBAR_SCROLL + `\n${SCOPE}{min-height:100%;overflow-y:auto}\n${SCOPE} .wrap{padding-bottom:28px}`
+  : readFileSync(CSS_CACHE, 'utf8')
 
 const template = readFileSync(join(here, 'client.template.js'), 'utf8')
 const algo = readFileSync(join(here, 'algo.js'), 'utf8')
@@ -199,4 +205,5 @@ const out = template.replace('__GZT_CSS__', JSON.stringify(patched)).replace('__
 const target = join(here, '..', 'lib', 'client.js')
 writeFileSync(target, out, 'utf8')
 writeFileSync(join(here, 'css.generated.css'), patched, 'utf8')
-console.log('wrote', target, out.length, 'bytes; css', patched.length, 'bytes')
+console.log('wrote', target, out.length, 'bytes; css', patched.length, 'bytes',
+  html ? '(重新抽取)' : '(沿用 css.generated.css：原始 HTML 母版缺失)')
