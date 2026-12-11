@@ -666,14 +666,16 @@ __GZT_ALGO__
                 h('span', { style: { color: TYPE_COLOR[typeOf(it)] } }, typeOf(it)),
                 it.status ? h('span', null, it.status) : null,
                 it.mat ? h('span', null, it.mat) : null)),
-            h('div', { style: { display: 'flex', gap: 6, flex: 'none' } },
-              LAUNCH_TYPES.indexOf(typeOf(it)) > -1
-                ? h('button', { className: 'btn mini pri', onClick: function () { launchItem(it) } }, '开始制作') : null,
-              h('button', { className: 'btn mini', onClick: function () { startEdit(it) } }, '编辑'),
-              h('button', isDone(it)
-                ? { className: 'btn mini ok', title: '点击撤回为待策划', onClick: function () { toggleDone(it) } }
-                : { className: 'btn mini', onClick: function () { toggleDone(it) } }, isDone(it) ? '已完成' : '交付'),
-              h('button', { className: 'btn mini danger', onClick: function () { removeItem(it) } }, '删除')))
+            isDone(it)
+              // 已交付：只留一个高亮的「已完成」，点它可以撤回；编辑与删除不再露出。
+              ? h('div', { style: { display: 'flex', gap: 6, flex: 'none' } },
+                h('button', { className: 'btn mini ok', title: '点击撤回为待策划', onClick: function () { toggleDone(it) } }, '已完成'))
+              : h('div', { style: { display: 'flex', gap: 6, flex: 'none' } },
+                LAUNCH_TYPES.indexOf(typeOf(it)) > -1
+                  ? h('button', { className: 'btn mini pri', onClick: function () { launchItem(it) } }, '开始制作') : null,
+                h('button', { className: 'btn mini', onClick: function () { startEdit(it) } }, '编辑'),
+                h('button', { className: 'btn mini', onClick: function () { toggleDone(it) } }, '交付'),
+                h('button', { className: 'btn mini danger', onClick: function () { removeItem(it) } }, '删除')))
         })
 
       const listCard = h('div', { className: 'card' },
