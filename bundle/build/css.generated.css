@@ -113,3 +113,12 @@ html[data-gzt-theme="dark"] .gzt-root .input,html[data-gzt-theme="dark"] .gzt-ro
 
 .gzt-root{min-height:100%;overflow-y:auto}
 .gzt-root .wrap{padding-bottom:28px}
+.gzt-root .sync-line{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--gzt-caption);min-width:0}
+.gzt-root .sync-line > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px}
+.gzt-root .sync-dot{width:7px;height:7px;border-radius:50%;background:var(--gzt-caption);flex:0 0 auto}
+.gzt-root .sync-dot.ok{background:var(--gzt-ok)}
+.gzt-root .sync-dot.warn{background:var(--gzt-warn)}
+.gzt-root .sync-dot.bad{background:var(--gzt-danger)}
+@keyframes gzt-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.gzt-root .sync-dot.warn{animation:gzt-pulse 1.8s ease-in-out infinite}
+@media (max-width: 680px){.gzt-root .sync-line > span{max-width:150px}}

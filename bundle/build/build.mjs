@@ -192,9 +192,28 @@ ${SCOPE} .auto-content{margin-top:12px}
 @media (max-width: 680px){${SCOPE} .auto-card-sub{display:none}}
 `
 
+/** 缓存 CSS 已含同步样式就原样返回，没有就补上，避免重复叠加。 */
+function extendCachedCss(cached) {
+  return cached.includes(SCOPE + ' .sync-line{') ? cached : cached + SYNC_UI
+}
+
+// 上游同步：底栏「同步上游」按钮右侧的状态行（圆点 + 文案），浅深色都要看清。
+const SYNC_UI = `
+${SCOPE} .sync-line{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--gzt-caption);min-width:0}
+${SCOPE} .sync-line > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px}
+${SCOPE} .sync-dot{width:7px;height:7px;border-radius:50%;background:var(--gzt-caption);flex:0 0 auto}
+${SCOPE} .sync-dot.ok{background:var(--gzt-ok)}
+${SCOPE} .sync-dot.warn{background:var(--gzt-warn)}
+${SCOPE} .sync-dot.bad{background:var(--gzt-danger)}
+@keyframes gzt-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+${SCOPE} .sync-dot.warn{animation:gzt-pulse 1.8s ease-in-out infinite}
+@media (max-width: 680px){${SCOPE} .sync-line > span{max-width:150px}}
+`
+
 const patched = html
-  ? THEME_VARS + css + DARK_LAYER + AUTO_LAYOUT + COLLAPSIBLE + TABBAR_SCROLL + `\n${SCOPE}{min-height:100%;overflow-y:auto}\n${SCOPE} .wrap{padding-bottom:28px}`
-  : readFileSync(CSS_CACHE, 'utf8')
+  ? THEME_VARS + css + DARK_LAYER + AUTO_LAYOUT + COLLAPSIBLE + TABBAR_SCROLL + SYNC_UI + `\n${SCOPE}{min-height:100%;overflow-y:auto}\n${SCOPE} .wrap{padding-bottom:28px}`
+  // 母版缺失时沿用缓存 CSS；缓存里若已含同步样式则不再重复追加
+  : extendCachedCss(readFileSync(CSS_CACHE, 'utf8'))
 
 const template = readFileSync(join(here, 'client.template.js'), 'utf8')
 const algo = readFileSync(join(here, 'algo.js'), 'utf8')

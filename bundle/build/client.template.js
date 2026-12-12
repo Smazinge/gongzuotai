@@ -140,6 +140,8 @@ __GZT_ALGO__
       const now = new Date()
       const [items, setItems] = useState([])
       const [where, setWhere] = useState('')
+      const [sync, setSync] = useState(null)
+      const [syncing, setSyncing] = useState(false)
       const [loading, setLoading] = useState(true)
       const [viewY, setViewY] = useState(now.getFullYear())
       const [viewM, setViewM] = useState(now.getMonth() + 1)
@@ -194,6 +196,7 @@ __GZT_ALGO__
       }, [])
 
       useEffect(function () { refresh() }, [refresh])
+      useEffect(function () { refreshSync() }, [])
       useEffect(function () { return function () { if (timer.current) clearTimeout(timer.current) } }, [])
 
       const commit = useCallback(async function (next) {
@@ -334,6 +337,48 @@ __GZT_ALGO__
         setPreview([])
         showToast('已加入 ' + added.length + ' 条排期')
       }
+      /** 查询上游状态（只 fetch，不动工作区）。 */
+      function refreshSync() {
+        fetch('/dsh-gongzuotai/sync', { cache: 'no-store' })
+          .then(function (r) { return r.json() })
+          .then(function (res) { setSync(res) })
+          .catch(function (e) { setSync({ ok: false, error: '查不到上游：' + (e && e.message) }) })
+      }
+
+      /** 执行同步：拉取 → 重建产物。成功后提示重启宿主。 */
+      function doSync() {
+        if (syncing) return
+        setSyncing(true)
+        showToast('正在从上游拉取…')
+        fetch('/dsh-gongzuotai/sync', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'pull' })
+        })
+          .then(function (r) { return r.json() })
+          .then(function (res) {
+            setSyncing(false)
+            if (!res || !res.ok) {
+              const why = (res && (res.error || res.code)) || '未知错误'
+              setSync(res)
+              showToast('同步失败：' + why)
+              return
+            }
+            if (!res.changed) {
+              showToast(res.message || '已经是最新的')
+            } else if (res.built) {
+              showToast('已同步 ' + res.before + ' → ' + res.after + '（v' + res.versionAfter + '），请重启 DSH 生效')
+            } else {
+              showToast('已同步到 ' + res.after + '，但重建失败：' + (res.buildError || ''))
+            }
+            refreshSync()
+          })
+          .catch(function (e) {
+            setSyncing(false)
+            showToast('同步失败：' + (e && e.message ? e.message : '网络错误'))
+          })
+      }
+
       function exportJson() {
         try {
           const blob = new Blob([JSON.stringify({ items: items }, null, 2)], { type: 'application/json' })
@@ -756,10 +801,38 @@ __GZT_ALGO__
                   }
                 }, '清空'))))
 
-      const foot = h('div', { className: 'foot', style: { display: 'flex', gap: 10, marginTop: 12 } },
+      // 同步状态文案：直观告诉用户落后几个提交、当前什么版本
+      let upText = ''
+      let upDotCls = 'sync-dot'
+      if (!sync) {
+        upText = '未检查上游'
+      } else if (!sync.ok) {
+        upText = sync.error || '上游不可用'
+        upDotCls = 'sync-dot bad'
+      } else if (sync.dirty && sync.dirty.length) {
+        upText = '本机有 ' + sync.dirty.length + ' 处未提交改动'
+        upDotCls = 'sync-dot warn'
+      } else if (sync.behind > 0) {
+        upText = '上游有 ' + sync.behind + ' 个新提交（v' + (sync.version || '?') + ' → 最新）'
+        upDotCls = 'sync-dot warn'
+      } else {
+        upText = '已是最新（v' + (sync.version || '?') + ' · ' + (sync.local || '') + '）'
+        upDotCls = 'sync-dot ok'
+      }
+
+      const foot = h('div', { className: 'foot', style: { display: 'flex', gap: 10, marginTop: 12, flexWrap: 'wrap', alignItems: 'center' } },
         h('button', { className: 'btn ghost', onClick: function () { pushToday(true) } }, '推送今日待办'),
         h('button', { className: 'btn ghost', onClick: exportJson }, '导出 JSON 备份'),
-        h('button', { className: 'btn ghost', onClick: clearAll }, '清空全部数据'))
+        h('button', { className: 'btn ghost', onClick: clearAll }, '清空全部数据'),
+        h('button', {
+          className: 'btn pri',
+          disabled: syncing,
+          onClick: doSync,
+          title: '从 GitHub 拉取最新代码并重建产物；不会覆盖本机排期数据'
+        }, syncing ? '同步中…' : '同步上游'),
+        h('span', { className: 'sync-line', title: sync && sync.error ? sync.error : '' },
+          h('i', { className: upDotCls }),
+          h('span', null, upText)))
 
       const body = tab === 'overview'
         ? h('div', null, todayCard, autoCard, calCard, sumCard, festCard, listCard, foot)

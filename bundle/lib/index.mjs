@@ -12,6 +12,7 @@
  * 读不到文件时返回空数组，由面板退回浏览器 localStorage。
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 
 /** Profile row identity. */
 export const name = 'dsh-gongzuotai'
@@ -274,6 +275,159 @@ async function launchSkill(ctx, payload) {
   return { ok: true, sessionId, workspace: map.workspace, skill: map.skill, message: text }
 }
 
+/* ---------- 上游同步：从 GitHub 拉最新代码，重建产物 ---------- */
+
+/**
+ * git 不依赖 PATH：宿主进程可能没有 git 的环境变量，
+ * 所以按候选绝对路径依次探测，找不到再退回裸名试一次。
+ */
+const GIT_CANDIDATES = [
+  'C:/Program Files/Git/cmd/git.exe',
+  'C:/Program Files (x86)/Git/cmd/git.exe',
+  'C:/Program Files/Git/bin/git.exe',
+  'git',
+]
+function findGit() {
+  for (const c of GIT_CANDIDATES) {
+    try {
+      const out = execFileSync(c, ['--version'], { encoding: 'utf8', timeout: 8000, windowsHide: true })
+      if (/git version/i.test(out)) return c
+    } catch (_e) { /* 换下一个 */ }
+  }
+  return null
+}
+
+/** 跑一条 git 命令，返回 { ok, out, err }，永不抛。 */
+function gitRun(git, args, timeout = 60000) {
+  try {
+    const out = execFileSync(git, args, { cwd: ROOT, encoding: 'utf8', timeout, windowsHide: true })
+    return { ok: true, out: String(out || '').trim(), err: '' }
+  } catch (error) {
+    const stderr = String((error && error.stderr) || '').trim()
+    const stdout = String((error && error.stdout) || '').trim()
+    return { ok: false, out: stdout, err: stderr || String((error && error.message) || error) }
+  }
+}
+
+/** 用宿主自带的 node 重新构建产物（构建脚本输出 lib/client.js 与 css.generated.css）。 */
+function rebuildClient() {
+  try {
+    execFileSync(process.execPath, [ROOT + '/bundle/build/build.mjs'], {
+      cwd: ROOT + '/bundle',
+      encoding: 'utf8',
+      timeout: 60000,
+      windowsHide: true,
+      env: Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: '1' }),
+    })
+    return { ok: true, out: '构建完成' }
+  } catch (error) {
+    return { ok: false, error: String((error && (error.stderr || error.message)) || error) }
+  }
+}
+
+/** 只读状态：当前版本、本地/远端提交、差多少、有无本地改动。 */
+export function syncStatus() {
+  const git = findGit()
+  if (!git) {
+    return { ok: false, code: 'NO_GIT', error: '本机找不到 git，无法检查上游' }
+  }
+  const branch = gitRun(git, ['rev-parse', '--abbrev-ref', 'HEAD'])
+  const local = gitRun(git, ['rev-parse', '--short', 'HEAD'])
+  const dirty = gitRun(git, ['status', '--porcelain'])
+  const remoteUrl = gitRun(git, ['config', '--get', 'remote.origin.url'])
+
+  // 只刷新远端引用，不合并、不碰工作区
+  const fetched = gitRun(git, ['fetch', '--quiet', 'origin'], 90000)
+  if (!fetched.ok) {
+    return {
+      ok: false, code: 'FETCH_FAIL', git,
+      error: '拉取远端信息失败（多为网络问题）：' + fetched.err,
+      branch: branch.out, local: local.out, remoteUrl: remoteUrl.out,
+    }
+  }
+
+  const upstream = gitRun(git, ['rev-parse', '--short', 'origin/' + (branch.out || 'main')])
+  const behind = gitRun(git, ['rev-list', '--count', 'HEAD..origin/' + (branch.out || 'main')])
+  const ahead = gitRun(git, ['rev-list', '--count', 'origin/' + (branch.out || 'main') + '..HEAD'])
+  const pkg = readFileSync(ROOT + '/bundle/package.json', 'utf8')
+  let version = ''
+  try { version = JSON.parse(pkg).version || '' } catch (_e) { /* 保持空 */ }
+
+  return {
+    ok: true,
+    git,
+    branch: branch.out,
+    local: local.out,
+    upstream: upstream.out,
+    behind: Number(behind.out || 0),
+    ahead: Number(ahead.out || 0),
+    dirty: dirty.ok ? dirty.out.split('\n').filter(Boolean) : [],
+    version,
+    remoteUrl: remoteUrl.out,
+  }
+}
+
+/**
+ * 执行同步：git pull --ff-only（只快进，不做合并提交），
+ * 拉到新内容就用宿主 node 重建 client.js。
+ *
+ * 安全边界：
+ *   - 本机数据文件（data.json / notify.json / launch-map.json 等）都在 .gitignore 里，
+ *     git pull 不会碰它们；
+ *   - --ff-only 保证远端历史分叉时直接失败，绝不自动合并或覆盖本地提交；
+ *   - 有未提交改动时先拒绝，避免把工作区搞乱。
+ */
+export function syncPull() {
+  const st = syncStatus()
+  if (!st.ok) return st
+  const git = st.git
+
+  if (st.dirty.length) {
+    return {
+      ok: false, code: 'LOCAL_DIRTY',
+      error: '本机有未提交的改动，先提交或还原再同步',
+      dirty: st.dirty.slice(0, 20),
+    }
+  }
+  if (st.behind === 0) {
+    return {
+      ok: true, changed: false,
+      message: '已经是最新的（' + st.local + '）',
+      version: st.version, before: st.local, after: st.local,
+    }
+  }
+
+  const pulled = gitRun(git, ['pull', '--ff-only', 'origin', st.branch || 'main'], 120000)
+  if (!pulled.ok) {
+    return {
+      ok: false, code: 'PULL_FAIL',
+      error: '同步失败：' + pulled.err,
+      hint: '若提示 not possible to fast-forward，说明本地与远端历史已分叉，需要人工处理',
+    }
+  }
+
+  const after = gitRun(git, ['rev-parse', '--short', 'HEAD'])
+  const built = rebuildClient()
+
+  let newVersion = st.version
+  try { newVersion = JSON.parse(readFileSync(ROOT + '/bundle/package.json', 'utf8')).version || st.version } catch (_e) {}
+
+  return {
+    ok: true,
+    changed: true,
+    before: st.local,
+    after: after.out || st.local,
+    versionBefore: st.version,
+    versionAfter: newVersion,
+    built: built.ok,
+    buildError: built.ok ? '' : built.error,
+    message: built.ok
+      ? '已同步到 ' + (after.out || '') + '，产物已重建'
+      : '已同步到 ' + (after.out || '') + '，但重建产物失败',
+    restartRequired: true,
+  }
+}
+
 export function apply(ctx) {
   // 只读能力探针结果落盘，供面板/外部读取
   try { writeFileSync(`${ROOT}/capability-probe.json`, JSON.stringify(probeContext(ctx), null, 2), 'utf8') } catch (_error) {}
@@ -300,8 +454,30 @@ export function apply(ctx) {
               send(res, 400, { error: 'bad url' })
               return
             }
-            if (pathname !== '/dsh-gongzuotai/data' && pathname !== '/dsh-gongzuotai/push' && pathname !== '/dsh-gongzuotai/probe' && pathname !== '/dsh-gongzuotai/launch') {
+            if (pathname !== '/dsh-gongzuotai/data' && pathname !== '/dsh-gongzuotai/push' && pathname !== '/dsh-gongzuotai/probe' && pathname !== '/dsh-gongzuotai/launch' && pathname !== '/dsh-gongzuotai/sync') {
               send(res, 404, { error: 'not found' })
+              return
+            }
+
+            if (pathname === '/dsh-gongzuotai/sync') {
+              // GET 查状态（只 fetch，不动工作区）；POST 真同步
+              try {
+                if (req.method === 'GET' || req.method === 'HEAD') {
+                  send(res, 200, syncStatus())
+                  return
+                }
+                if (req.method !== 'POST') {
+                  res.writeHead(405, { allow: 'GET, HEAD, POST' })
+                  res.end()
+                  return
+                }
+                const raw = await readBody(req)
+                const body = raw === '' ? {} : JSON.parse(raw)
+                const result = body && body.action === 'status' ? syncStatus() : syncPull()
+                send(res, 200, result)
+              } catch (error) {
+                send(res, 400, { ok: false, error: String((error && error.message) || error) })
+              }
               return
             }
 
