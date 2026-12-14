@@ -1,10 +1,9 @@
 {
   "name": "dsh-gongzuotai",
-  "version": "0.4.2",
-  "private": true,
+  "version": "0.4.3",
   "type": "module",
   "main": "./lib/index.mjs",
-  "description": "个人自用的 DSH 工作台/月度排期台：按排期规则自动生成每月排期，支持事项管理、一键制作与上游同步。内含作者本机定制的排期规则与品牌物料节奏，不适合他人使用，请勿下载。",
+  "description": "DSH 工作台 / 月度排期台：按排期规则自动生成每月排期，支持事项管理、一键制作与上游同步。排期规则与品牌物料节奏为作者个人定制，供参考。",
   "exports": {
     ".": "./lib/index.mjs",
     "./client": "./lib/client.js",
@@ -17,7 +16,9 @@
     "docs",
     "cordis.patch.yml",
     "icon.svg",
-    "README.md"
+    "icon-180.png",
+    "README.md",
+    "LICENSE"
   ],
   "dsh": {
     "bundle": {
@@ -26,6 +27,24 @@
     "client": {
       "platform": "web"
     }
+  },
+  "keywords": [
+    "deepseek",
+    "harness",
+    "dsh",
+    "dsh-plugin",
+    "schedule",
+    "calendar",
+    "workbench"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Smazinge/gongzuotai.git"
+  },
+  "homepage": "https://github.com/Smazinge/gongzuotai#readme",
+  "bugs": {
+    "url": "https://github.com/Smazinge/gongzuotai/issues"
   },
   "engines": {
     "dsh": ">=0.1.5-rc.1"

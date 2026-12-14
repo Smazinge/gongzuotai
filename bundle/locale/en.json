@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Workbench",
-    "description": "A personal monthly scheduling panel: auto-generates each month's work plan from built-in rules, with item management, one-click production and upstream sync. Rules are customized for the author's own workflow; not for public use, please do not download.",
+    "description": "Monthly scheduling panel: auto-generates each month's work plan from built-in rules, with item management, one-click production and upstream sync. Rules are customized for the author's workflow; reference only.",
     "detail": "docs/DETAIL.md"
   }
 }
