@@ -1,6 +1,6 @@
 {
   "name": "dsh-gongzuotai",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "type": "module",
   "main": "./lib/index.mjs",
@@ -28,6 +28,6 @@
     }
   },
   "engines": {
-    "dsh": ">=0.1.5-rc.1 <0.3.0-0"
+    "dsh": ">=0.1.5-rc.1"
   }
 }
