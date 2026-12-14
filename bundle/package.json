@@ -1,10 +1,10 @@
 {
   "name": "dsh-gongzuotai",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "main": "./lib/index.mjs",
-  "description": "DSH 工作台：右侧栏常驻面板，显示今天的日更产出进度、素材可跑状态与品牌素材架。",
+  "description": "个人自用的 DSH 工作台/月度排期台：按排期规则自动生成每月排期，支持事项管理、一键制作与上游同步。内含作者本机定制的排期规则与品牌物料节奏，不适合他人使用，请勿下载。",
   "exports": {
     ".": "./lib/index.mjs",
     "./client": "./lib/client.js",
