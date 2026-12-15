@@ -13,13 +13,42 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 /** Profile row identity. */
 export const name = 'dsh-gongzuotai'
 
-const ROOT = 'H:/DSH/space/工作台'
-const DATA_FILE = `${ROOT}/data.json`
-const NOTIFY_FILE = `${ROOT}/notify.json`
+/*
+ * 路径全部可移植，不再写死某台机器的目录。
+ *
+ *   数据目录 DATA_DIR（data.json / notify.json / launch-state 等）：
+ *     1) 环境变量 DSH_GONGZUOTAI_HOME 显式指定
+ *     2) 作者本机老目录 H:/DSH/space/工作台（存在老数据时继续沿用，一条不丢）
+ *     3) 否则 ~/.dsh/gongzuotai（别的电脑上装的插件走这里）
+ *   插件目录 PLUGIN_DIR：本文件真实位置所在的 bundle 目录（symlink 会解析到真实目录）
+ *   git 仓库根 GIT_ROOT：插件目录或它的上一级存在 .git 时才有；市场/npm 装的通常没有
+ */
+const LEGACY_ROOT = 'H:/DSH/space/工作台'
+function pickDataDir() {
+  const env = process.env.DSH_GONGZUOTAI_HOME
+  if (env && String(env).trim()) return String(env).trim().replace(/\\/g, '/')
+  if (existsSync(LEGACY_ROOT + '/data.json') || existsSync(LEGACY_ROOT + '/notify.json')) return LEGACY_ROOT
+  return join(homedir(), '.dsh', 'gongzuotai').replace(/\\/g, '/')
+}
+const DATA_DIR = pickDataDir()
+const PLUGIN_DIR = dirname(dirname(fileURLToPath(import.meta.url))).replace(/\\/g, '/')
+function findGitRoot() {
+  if (existsSync(join(PLUGIN_DIR, '.git'))) return PLUGIN_DIR
+  const parent = dirname(PLUGIN_DIR)
+  if (existsSync(join(parent, '.git'))) return parent
+  if (existsSync(LEGACY_ROOT + '/.git')) return LEGACY_ROOT
+  return null
+}
+const GIT_ROOT = findGitRoot()
+const DATA_FILE = `${DATA_DIR}/data.json`
+const NOTIFY_FILE = `${DATA_DIR}/notify.json`
 
 /** 推送配置：{ token, enable }；没有文件就当未配置。
  *  总开关历史上两种写法都出现过（enable / enabled），读的时候一并认，
@@ -33,7 +62,7 @@ function readNotify() {
   }
 }
 
-const STATE_FILE = `${ROOT}/notify-state.json`
+const STATE_FILE = `${DATA_DIR}/notify-state.json`
 
 function pad2(n) { return n < 10 ? '0' + n : '' + n }
 function todayStr() {
@@ -50,6 +79,7 @@ function readState() {
 }
 function writeState(next) {
   try {
+    mkdirSync(DATA_DIR, { recursive: true })
     writeFileSync(STATE_FILE, JSON.stringify(next, null, 2), 'utf8')
   } catch (_error) { /* 状态写不进去不影响推送 */ }
 }
@@ -150,7 +180,7 @@ function readItems() {
 }
 
 function writeItems(items) {
-  mkdirSync(ROOT, { recursive: true })
+  mkdirSync(DATA_DIR, { recursive: true })
   const tmp = `${DATA_FILE}.tmp`
   writeFileSync(tmp, JSON.stringify({ items, updatedAt: new Date().toISOString() }, null, 2), 'utf8')
   renameSync(tmp, DATA_FILE)
@@ -221,7 +251,7 @@ function probeContext(ctx) {
 }
 
 /* ---------- 技能联动：按类型在工作区新开会话并发技能消息 ---------- */
-const LAUNCH_FILE = `${ROOT}/launch-map.json`
+const LAUNCH_FILE = `${DATA_DIR}/launch-map.json`
 // 内置默认；本机 launch-map.json 可覆盖（不入库）
 const DEFAULT_LAUNCH = {
   加盟海报: { workspaceId: '1d8a5e75-ab6d-494f-8366-96ca06ce79e7', workspace: '住德加盟海报', skill: 'jiameng-haibao' },
@@ -300,7 +330,7 @@ function findGit() {
 /** 跑一条 git 命令，返回 { ok, out, err }，永不抛。 */
 function gitRun(git, args, timeout = 60000) {
   try {
-    const out = execFileSync(git, args, { cwd: ROOT, encoding: 'utf8', timeout, windowsHide: true })
+    const out = execFileSync(git, args, { cwd: GIT_ROOT || DATA_DIR, encoding: 'utf8', timeout, windowsHide: true })
     return { ok: true, out: String(out || '').trim(), err: '' }
   } catch (error) {
     const stderr = String((error && error.stderr) || '').trim()
@@ -312,8 +342,8 @@ function gitRun(git, args, timeout = 60000) {
 /** 用宿主自带的 node 重新构建产物（构建脚本输出 lib/client.js 与 css.generated.css）。 */
 function rebuildClient() {
   try {
-    execFileSync(process.execPath, [ROOT + '/bundle/build/build.mjs'], {
-      cwd: ROOT + '/bundle',
+    execFileSync(process.execPath, [PLUGIN_DIR + '/build/build.mjs'], {
+      cwd: PLUGIN_DIR,
       encoding: 'utf8',
       timeout: 60000,
       windowsHide: true,
@@ -327,6 +357,13 @@ function rebuildClient() {
 
 /** 只读状态：当前版本、本地/远端提交、差多少、有无本地改动。 */
 export function syncStatus() {
+  if (!GIT_ROOT) {
+    return {
+      ok: false, code: 'NO_REPO',
+      error: '当前是安装版（不含 git 仓库），无法同步上游；如需同步请用 git clone 后 link 方式安装',
+      dataDir: DATA_DIR,
+    }
+  }
   const git = findGit()
   if (!git) {
     return { ok: false, code: 'NO_GIT', error: '本机找不到 git，无法检查上游' }
@@ -349,7 +386,7 @@ export function syncStatus() {
   const upstream = gitRun(git, ['rev-parse', '--short', 'origin/' + (branch.out || 'main')])
   const behind = gitRun(git, ['rev-list', '--count', 'HEAD..origin/' + (branch.out || 'main')])
   const ahead = gitRun(git, ['rev-list', '--count', 'origin/' + (branch.out || 'main') + '..HEAD'])
-  const pkg = readFileSync(ROOT + '/bundle/package.json', 'utf8')
+  const pkg = readFileSync(PLUGIN_DIR + '/package.json', 'utf8')
   let version = ''
   try { version = JSON.parse(pkg).version || '' } catch (_e) { /* 保持空 */ }
 
@@ -410,7 +447,7 @@ export function syncPull() {
   const built = rebuildClient()
 
   let newVersion = st.version
-  try { newVersion = JSON.parse(readFileSync(ROOT + '/bundle/package.json', 'utf8')).version || st.version } catch (_e) {}
+  try { newVersion = JSON.parse(readFileSync(PLUGIN_DIR + '/package.json', 'utf8')).version || st.version } catch (_e) {}
 
   return {
     ok: true,
@@ -430,7 +467,7 @@ export function syncPull() {
 
 export function apply(ctx) {
   // 只读能力探针结果落盘，供面板/外部读取
-  try { writeFileSync(`${ROOT}/capability-probe.json`, JSON.stringify(probeContext(ctx), null, 2), 'utf8') } catch (_error) {}
+  try { mkdirSync(DATA_DIR, { recursive: true }); writeFileSync(`${DATA_DIR}/capability-probe.json`, JSON.stringify(probeContext(ctx), null, 2), 'utf8') } catch (_error) {}
 
   // 定时推送：每 30 秒对一次表，到 11:30 / 16:30 推当天未完成事项
   ctx.effect(() => {
