@@ -848,6 +848,9 @@ var LUNAR_INFO = [
       const [where, setWhere] = useState('')
       const [sync, setSync] = useState(null)
       const [syncing, setSyncing] = useState(false)
+      const [pushCfg, setPushCfg] = useState(null)
+      const [pushDraft, setPushDraft] = useState(null)
+      const [pushSaving, setPushSaving] = useState(false)
       const [loading, setLoading] = useState(true)
       const [viewY, setViewY] = useState(now.getFullYear())
       const [viewM, setViewM] = useState(now.getMonth() + 1)
@@ -904,6 +907,7 @@ var LUNAR_INFO = [
 
       useEffect(function () { refresh() }, [refresh])
       useEffect(function () { refreshSync() }, [])
+      useEffect(function () { refreshPush() }, [])
       useEffect(function () { return function () { if (timer.current) clearTimeout(timer.current) } }, [])
 
       const commit = useCallback(async function (next) {
@@ -1044,6 +1048,70 @@ var LUNAR_INFO = [
         setPreview([])
         showToast('已加入 ' + added.length + ' 条排期')
       }
+      /** 读推送配置与上次推送状态。 */
+      function refreshPush() {
+        fetch('/dsh-gongzuotai/pushcfg', { cache: 'no-store' })
+          .then(function (r) { return r.json() })
+          .then(function (res) {
+            setPushCfg(res)
+            setPushDraft(function (prev) {
+              if (prev) return prev
+              return {
+                token: '',
+                channels: (res && res.channels) || ['wechat'],
+                enabled: res && res.configured ? res.enabled !== false : false,
+                scheduleOn: res && res.scheduleOn !== false,
+                times: (res && res.times) || ['11:30', '16:30'],
+              }
+            })
+          })
+          .catch(function () { setPushCfg({ ok: false, error: '读不到推送配置' }) })
+      }
+
+      /** 打开/关闭总开关：立即生效并保存。 */
+      function togglePushEnabled() {
+        if (!pushCfg || !pushCfg.configured) {
+          showToast('还没填 token，填好保存后再开')
+          return
+        }
+        const next = !(pushCfg.enabled !== false)
+        setPushSaving(true)
+        fetch('/dsh-gongzuotai/pushcfg', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ enabled: next })
+        }).then(function (r) { return r.json() }).then(function (res) {
+          setPushSaving(false)
+          if (res && res.ok !== false) {
+            setPushCfg(res)
+            setPushDraft(function (d) { return Object.assign({}, d, { enabled: res.enabled }) })
+            showToast(next ? '推送已开启' : '推送已关闭')
+          } else showToast('保存失败：' + ((res && res.error) || '未知错误'))
+        }).catch(function (e) { setPushSaving(false); showToast('保存失败：' + (e && e.message ? e.message : '网络错误')) })
+      }
+
+      /** 保存 token / 渠道 / 定时设置。 */
+      function savePushSettings() {
+        if (!pushDraft) return
+        setPushSaving(true)
+        const payload = {
+          channels: pushDraft.channels,
+          enabled: pushDraft.enabled,
+          schedule: { enabled: pushDraft.scheduleOn, times: pushDraft.times },
+        }
+        if (pushDraft.token && pushDraft.token.trim()) payload.token = pushDraft.token.trim()
+        fetch('/dsh-gongzuotai/pushcfg', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload)
+        }).then(function (r) { return r.json() }).then(function (res) {
+          setPushSaving(false)
+          if (res && res.ok !== false) {
+            setPushCfg(res)
+            setPushDraft(function (d) { return Object.assign({}, d, { token: '' }) })
+            showToast('推送设置已保存')
+          } else showToast('保存失败：' + ((res && res.error) || '未知错误'))
+        }).catch(function (e) { setPushSaving(false); showToast('保存失败：' + (e && e.message ? e.message : '网络错误')) })
+      }
+
       /** 查询上游状态（只 fetch，不动工作区）。 */
       function refreshSync() {
         fetch('/dsh-gongzuotai/sync', { cache: 'no-store' })
@@ -1218,6 +1286,11 @@ var LUNAR_INFO = [
           className: tab === 'overview' ? 'tab on' : 'tab',
           onClick: function (e) { setTab('overview'); scrollTabIntoView(e) }
         }, '总览'),
+        h('button', {
+          key: 'pushcfg',
+          className: tab === 'pushcfg' ? 'tab on' : 'tab',
+          onClick: function (e) { setTab('pushcfg'); scrollTabIntoView(e) }
+        }, '推送设置'),
         TYPES.map(function (t) {
           return h('button', {
             key: t.tab,
@@ -1622,9 +1695,114 @@ var LUNAR_INFO = [
           h('i', { className: upDotCls }),
           h('span', null, upText)))
 
+      /* ---------- 推送设置页 ---------- */
+      const pushCard = (function () {
+        const cfg = pushCfg || {}
+        const d = pushDraft || { token: '', channels: ['wechat'], enabled: false, scheduleOn: true, times: ['11:30', '16:30'] }
+        const configured = cfg.configured === true
+        const enabled = cfg.enabled !== false
+        const last = cfg.last
+
+        const toggleChip = function (label, on, onClick, disabled) {
+          return h('button', {
+            className: on ? 'chip on' : 'chip',
+            disabled: !!disabled,
+            onClick: onClick
+          }, label)
+        }
+        const channelToggle = function (ch) {
+          const on = d.channels.indexOf(ch) > -1
+          return toggleChip(ch === 'wechat' ? '微信服务号' : '邮箱', on, function () {
+            const next = on ? d.channels.filter(function (c) { return c !== ch })
+              : d.channels.concat([ch])
+            if (!next.length) { showToast('至少保留一个渠道'); return }
+            setPushDraft(Object.assign({}, d, { channels: next }))
+          })
+        }
+        const timeEdit = function (idx, val) {
+          const next = d.times.slice()
+          next[idx] = val
+          setPushDraft(Object.assign({}, d, { times: next }))
+        }
+        const timeRemove = function (idx) {
+          setPushDraft(Object.assign({}, d, { times: d.times.filter(function (_, i) { return i !== idx }) }))
+        }
+        const timeAdd = function () {
+          setPushDraft(Object.assign({}, d, { times: d.times.concat(['12:00']) }))
+        }
+
+        const lastText = !last
+          ? '还没有自动推送记录'
+          : (last.ok ? '成功' : '失败') + ' · ' + String(last.at || '').replace('T', ' ').slice(0, 16) +
+            (last.results && last.results.length
+              ? ' · ' + last.results.map(function (r) { return r.channel + (r.ok ? '✓' : '✗') }).join(' ')
+              : '')
+
+        return h('div', { className: 'card' },
+          h(CardHead, {
+            icon: h(Icon, { name: 'clock' }),
+            title: '推送设置',
+            sub: configured ? (enabled ? '已开启' : '已关闭') : '未配置',
+            action: h('button', {
+              className: enabled ? 'btn mini' : 'btn mini pri',
+              disabled: pushSaving || (!configured && !enabled),
+              onClick: togglePushEnabled
+            }, pushSaving ? '保存中…' : (enabled ? '关闭推送' : '开启推送'))
+          }),
+          h('div', { style: { padding: '4px 0' } },
+            // 状态概览
+            h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 12, fontSize: 12.5 } },
+              h('span', null, h('i', { className: 'sync-dot ' + (configured && enabled ? 'ok' : configured ? 'warn' : 'bad') }), ' ', configured ? (enabled ? '推送已开启' : '推送已关闭') : '未配置 token'),
+              h('span', null, '渠道：' + (cfg.channels || []).join('、') || '未设置'),
+              h('span', null, '定时：' + ((cfg.scheduleOn !== false) ? ((cfg.times || []).join(' / ')) : '已关闭')),
+              h('span', null, '上次：' + lastText)),
+
+            // token 输入
+            h('div', { className: 'f', style: { marginBottom: 10 } },
+              h('label', null, 'PushPlus Token' + (configured ? '（已配置 · 尾号 ' + cfg.tokenTail + '）' : '（未配置）')),
+              h('input', {
+                type: 'text', value: d.token, maxLength: 64,
+                placeholder: configured ? '留空保持不变，填入新 token 覆盖' : '粘贴 PushPlus 的 32 位 token',
+                onChange: function (e) { setPushDraft(Object.assign({}, d, { token: e.target.value })) }
+              })),
+
+            // 渠道
+            h('div', { className: 'f', style: { marginBottom: 10 } },
+              h('label', null, '推送渠道'),
+              h('div', { className: 'chips', style: { marginTop: 6 } },
+                channelToggle('wechat'), channelToggle('mail'))),
+
+            // 定时
+            h('div', { className: 'f', style: { marginBottom: 10 } },
+              h('label', null, '定时推送（每天到点自动汇总未交付事项）'),
+              h('div', { className: 'chips', style: { marginTop: 6 } },
+                toggleChip(d.scheduleOn ? '定时开' : '定时关', d.scheduleOn, function () {
+                  setPushDraft(Object.assign({}, d, { scheduleOn: !d.scheduleOn }))
+                }))),
+            d.scheduleOn ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' } },
+              d.times.map(function (t, i) {
+                return h('span', { key: i, style: { display: 'inline-flex', alignItems: 'center', gap: 4 } },
+                  h('input', {
+                    type: 'time', value: t, style: { width: 96 },
+                    onChange: function (e) { timeEdit(i, e.target.value) }
+                  }),
+                  h('button', { className: 'btn mini', onClick: function () { timeRemove(i) } }, '×'))
+              }),
+              h('button', { className: 'btn mini', onClick: timeAdd }, '+ 加时间')) : null,
+
+            // 保存按钮
+            h('div', { style: { display: 'flex', gap: 8, marginTop: 14, alignItems: 'center' } },
+              h('button', { className: 'btn pri', disabled: pushSaving, onClick: savePushSettings }, pushSaving ? '保存中…' : '保存推送设置'),
+              h('span', { style: { fontSize: 12, color: 'var(--gzt-caption)' } },
+                '配置存在本机 ' + (cfg.dataDir || 'data 目录') + '，不会进仓库')),
+            ))
+      })()
+
       const body = tab === 'overview'
         ? h('div', null, todayCard, autoCard, calCard, sumCard, festCard, listCard, foot)
-        : h('div', null, formCard, listCard)
+        : tab === 'pushcfg'
+          ? h('div', null, pushCard, foot)
+          : h('div', null, formCard, listCard)
 
       return h('div', { className: 'gzt-root' },
         topbar,

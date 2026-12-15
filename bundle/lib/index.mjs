@@ -64,6 +64,95 @@ function readNotify() {
 
 const STATE_FILE = `${DATA_DIR}/notify-state.json`
 
+/** 写推送配置：token / channels / enable / schedule 一并落盘。 */
+function writeNotify(next) {
+  mkdirSync(DATA_DIR, { recursive: true })
+  const tmp = `${NOTIFY_FILE}.tmp`
+  writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8')
+  renameSync(tmp, NOTIFY_FILE)
+}
+
+/**
+ * 推送配置状态：给面板展示用。
+ *   configured  是否已填 token
+ *   enabled     总开关（enable / enabled 两种历史写法都认）
+ *   scheduleOn  定时开关
+ *   times       定时时刻
+ *   channels    渠道列表
+ *   last        上次推送记录（时间/成败/各渠道结果）
+ *   tokenTail   token 末 4 位（只回显尾巴，不把整串 token 发到前端）
+ */
+export function pushConfigStatus() {
+  const cfg = readNotify()
+  const sched = (cfg && cfg.schedule) || {}
+  const st = readState()
+  const token = String((cfg && cfg.token) || '')
+  const times = Array.isArray(sched.times) && sched.times.length ? sched.times : ['11:30', '16:30']
+  const channels = Array.isArray(cfg.channels) && cfg.channels.length ? cfg.channels : ['wechat']
+  const enabled = !(cfg.enable === false || cfg.enabled === false)
+  return {
+    ok: true,
+    configured: !!token,
+    tokenTail: token ? token.slice(-4) : '',
+    enabled,
+    scheduleOn: sched.enabled !== false,
+    times,
+    channels,
+    last: st && st.at ? {
+      at: st.at, slot: st.lastSlot || '', ok: st.ok === true,
+      sent: st.sent, results: st.results || [],
+    } : null,
+    dataDir: DATA_DIR,
+  }
+}
+
+export function savePushConfig(payload) {
+  const body = payload && typeof payload === 'object' ? payload : {}
+  const cur = readNotify()
+  const next = Object.assign({}, cur)
+
+  // token：只有显式给了新的才改；空串表示清掉
+  if (typeof body.token === 'string') {
+    const t = body.token.trim()
+    if (t) next.token = t
+    else delete next.token
+  }
+  // 渠道：数组，保底至少一个或空
+  if (Array.isArray(body.channels)) {
+    const allowed = ['wechat', 'mail']
+    next.channels = body.channels.filter((c) => allowed.indexOf(c) > -1)
+  }
+  // 总开关
+  if (typeof body.enabled === 'boolean') {
+    next.enable = body.enabled
+    delete next.enabled // 旧写法清掉，避免两个字段打架
+  }
+  // 定时配置
+  if (body.schedule && typeof body.schedule === 'object') {
+    const sched = Object.assign({}, cur.schedule || {})
+    if (typeof body.schedule.enabled === 'boolean') sched.enabled = body.schedule.enabled
+    if (Array.isArray(body.schedule.times)) {
+      const times = body.schedule.times
+        .map((t) => String(t).trim())
+        .map((t) => {
+          const m = /^(\d{1,2}):(\d{1,2})$/.exec(t)
+          if (!m) return null
+          const h = Number(m[1]), mi = Number(m[2])
+          if (h > 23 || mi > 59) return null
+          return pad2(h) + ':' + pad2(mi)
+        })
+        .filter(Boolean)
+      if (times.length) sched.times = times
+    }
+    next.schedule = sched
+  }
+
+  writeNotify(next)
+  return Object.assign({ saved: true }, pushConfigStatus())
+}
+
+
+
 function pad2(n) { return n < 10 ? '0' + n : '' + n }
 function todayStr() {
   const d = new Date()
@@ -491,7 +580,7 @@ export function apply(ctx) {
               send(res, 400, { error: 'bad url' })
               return
             }
-            if (pathname !== '/dsh-gongzuotai/data' && pathname !== '/dsh-gongzuotai/push' && pathname !== '/dsh-gongzuotai/probe' && pathname !== '/dsh-gongzuotai/launch' && pathname !== '/dsh-gongzuotai/sync') {
+            if (pathname !== '/dsh-gongzuotai/data' && pathname !== '/dsh-gongzuotai/push' && pathname !== '/dsh-gongzuotai/probe' && pathname !== '/dsh-gongzuotai/launch' && pathname !== '/dsh-gongzuotai/sync' && pathname !== '/dsh-gongzuotai/pushcfg') {
               send(res, 404, { error: 'not found' })
               return
             }
@@ -533,6 +622,27 @@ export function apply(ctx) {
 
             if (pathname === '/dsh-gongzuotai/probe') {
               send(res, 200, probeContext(ctx))
+              return
+            }
+
+            if (pathname === '/dsh-gongzuotai/pushcfg') {
+              // GET 读配置与状态；POST 保存配置（token/渠道/开关/定时）
+              try {
+                if (req.method === 'GET' || req.method === 'HEAD') {
+                  send(res, 200, pushConfigStatus())
+                  return
+                }
+                if (req.method !== 'POST') {
+                  res.writeHead(405, { allow: 'GET, HEAD, POST' })
+                  res.end()
+                  return
+                }
+                const raw = await readBody(req)
+                const body = raw === '' ? {} : JSON.parse(raw)
+                send(res, 200, savePushConfig(body))
+              } catch (error) {
+                send(res, 400, { ok: false, error: String((error && error.message) || error) })
+              }
               return
             }
 
