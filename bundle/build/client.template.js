@@ -181,6 +181,7 @@ __GZT_ALGO__
       const [form, setForm] = useState({ name: '', type: '', date: '', status: '待策划', mat: '', note: '', owner: '' })
       const [editing, setEditing] = useState('')
       const timer = useRef(null)
+      const importRef = useRef(null)
 
       const showToast = useCallback(function (msg) {
         setToast(msg)
@@ -379,16 +380,89 @@ __GZT_ALGO__
           })
       }
 
+      /** 导出全部排期：带上格式版本与导出时间，别的机器可直接导入。 */
       function exportJson() {
         try {
-          const blob = new Blob([JSON.stringify({ items: items }, null, 2)], { type: 'application/json' })
+          const payload = {
+            app: 'dsh-gongzuotai',
+            format: 'gongzuotai-schedule',
+            version: 1,
+            exportedAt: new Date().toISOString(),
+            count: items.length,
+            items: items
+          }
+          const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
           const a = document.createElement('a')
           a.href = URL.createObjectURL(blob)
-          a.download = '月度排期备份-' + todayStr() + '.json'
+          a.download = '月度排期导出-' + todayStr() + '.json'
           a.click()
           URL.revokeObjectURL(a.href)
-          showToast('已导出 JSON 备份')
+          showToast('已导出 ' + items.length + ' 条排期')
         } catch (_e) { showToast('导出失败') }
+      }
+
+      /** 点「导入」→ 打开文件选择器。 */
+      function pickImport() {
+        if (importRef.current) {
+          importRef.current.value = ''
+          importRef.current.click()
+        }
+      }
+
+      /** 把一个导出的 JSON 文件读进来，按 id 去重合并（更新同名同日的），写回本机数据。 */
+      function importFile(file) {
+        if (!file) return
+        const reader = new FileReader()
+        reader.onload = function () {
+          let parsed
+          try {
+            parsed = JSON.parse(String(reader.result || ''))
+          } catch (_e) {
+            showToast('导入失败：文件不是有效的 JSON')
+            return
+          }
+          const incoming = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.items) ? parsed.items : null)
+          if (!incoming) {
+            showToast('导入失败：文件里没有 items 列表')
+            return
+          }
+          const valid = incoming.filter(function (it) {
+            return it && typeof it === 'object' && it.name && it.date
+          })
+          if (valid.length === 0) {
+            showToast('导入失败：没有可用的排期条目（至少要有 name 和 date）')
+            return
+          }
+
+          // 合并：同 id 或 同日期+同名称 视为同一条 → 用导入的覆盖；其余追加
+          const merged = items.slice()
+          let added = 0
+          let updated = 0
+          valid.forEach(function (it) {
+            let idx = merged.findIndex(function (x) { return it.id && x.id === it.id })
+            if (idx === -1) {
+              idx = merged.findIndex(function (x) { return x.date === it.date && x.name === it.name })
+            }
+            if (idx >= 0) {
+              merged[idx] = Object.assign({}, merged[idx], it)
+              updated++
+            } else {
+              merged.push(Object.assign({ id: 'it_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) }, it))
+              added++
+            }
+          })
+          merged.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0 })
+
+          const mode = window.confirm(
+            '将导入 ' + valid.length + ' 条：新增 ' + added + ' 条、覆盖 ' + updated + ' 条。\n' +
+            '导入后本机共 ' + merged.length + ' 条。继续？'
+          )
+          if (!mode) { showToast('已取消导入'); return }
+          commit(merged)
+          showToast('导入完成：新增 ' + added + ' 条，覆盖 ' + updated + ' 条，共 ' + merged.length + ' 条')
+        }
+        reader.onerror = function () { showToast('导入失败：读不了这个文件') }
+        reader.readAsText(file, 'utf-8')
       }
       function clearAll() {
         if (!window.confirm('清空全部排期？不可撤销。')) return
@@ -823,6 +897,14 @@ __GZT_ALGO__
       const foot = h('div', { className: 'foot', style: { display: 'flex', gap: 10, marginTop: 12, flexWrap: 'wrap', alignItems: 'center' } },
         h('button', { className: 'btn ghost', onClick: function () { pushToday(true) } }, '推送今日待办'),
         h('button', { className: 'btn ghost', onClick: exportJson }, '导出 JSON 备份'),
+        h('button', { className: 'btn ghost', onClick: pickImport, title: '从另一台机器导出的排期 JSON 导入，按 id 去重合并' }, '导入排期'),
+        h('input', {
+          ref: importRef,
+          type: 'file',
+          accept: '.json,application/json',
+          style: { display: 'none' },
+          onChange: function (e) { importFile(e.target.files && e.target.files[0]) }
+        }),
         h('button', { className: 'btn ghost', onClick: clearAll }, '清空全部数据'),
         h('button', {
           className: 'btn pri',
