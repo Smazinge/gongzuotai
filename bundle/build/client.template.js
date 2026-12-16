@@ -1095,7 +1095,7 @@ __GZT_ALGO__
       const body = tab === 'overview'
         ? h('div', null, todayCard, autoCard, calCard, sumCard, festCard, listCard, foot)
         : tab === 'pushcfg'
-          ? h('div', null, pushCard, foot)
+          ? h('div', null, pushCard)
           : h('div', null, formCard, listCard)
 
       return h('div', { className: 'gzt-root' },
