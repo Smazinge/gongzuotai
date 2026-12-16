@@ -580,11 +580,6 @@ __GZT_ALGO__
           className: tab === 'overview' ? 'tab on' : 'tab',
           onClick: function (e) { setTab('overview'); scrollTabIntoView(e) }
         }, '总览'),
-        h('button', {
-          key: 'pushcfg',
-          className: tab === 'pushcfg' ? 'tab on' : 'tab',
-          onClick: function (e) { setTab('pushcfg'); scrollTabIntoView(e) }
-        }, '推送设置'),
         TYPES.map(function (t) {
           return h('button', {
             key: t.tab,
@@ -968,7 +963,7 @@ __GZT_ALGO__
       }
 
       const foot = h('div', { className: 'foot', style: { display: 'flex', gap: 10, marginTop: 12, flexWrap: 'wrap', alignItems: 'center' } },
-        h('button', { className: 'btn ghost', onClick: function () { pushToday(true) } }, '推送今日待办'),
+        h('button', { className: 'btn ghost', onClick: function () { setTab('pushcfg') } }, '推送设置'),
         h('button', { className: 'btn ghost', onClick: exportJson }, '导出 JSON 备份'),
         h('button', { className: 'btn ghost', onClick: pickImport, title: '从另一台机器导出的排期 JSON 导入，按 id 去重合并' }, '导入排期'),
         h('input', {
@@ -1084,9 +1079,16 @@ __GZT_ALGO__
               }),
               h('button', { className: 'btn mini', onClick: timeAdd }, '+ 加时间')) : null,
 
-            // 保存按钮
-            h('div', { style: { display: 'flex', gap: 8, marginTop: 14, alignItems: 'center' } },
+            // 保存按钮 + 立即推送
+            h('div', { style: { display: 'flex', gap: 8, marginTop: 14, alignItems: 'center', flexWrap: 'wrap' } },
               h('button', { className: 'btn pri', disabled: pushSaving, onClick: savePushSettings }, pushSaving ? '保存中…' : '保存推送设置'),
+              h('button', {
+                className: 'btn',
+                disabled: !configured || !enabled,
+                title: enabled ? '立刻推送一次未来 3 天的未交付事项' : '推送已关闭，先开启再推送',
+                onClick: function () { pushToday(true) }
+              }, '立即推送'),
+              h('button', { className: 'btn ghost', onClick: function () { setTab('overview') } }, '返回总览'),
               h('span', { style: { fontSize: 12, color: 'var(--gzt-caption)' } },
                 '配置存在本机 ' + (cfg.dataDir || 'data 目录') + '，不会进仓库')),
             ))
