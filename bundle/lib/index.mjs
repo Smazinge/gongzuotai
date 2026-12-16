@@ -82,6 +82,20 @@ function writeNotify(next) {
  *   last        上次推送记录（时间/成败/各渠道结果）
  *   tokenTail   token 末 4 位（只回显尾巴，不把整串 token 发到前端）
  */
+const CHANNEL_META = {
+  wechat: { paid: false, label: '微信服务号' },
+  mail: { paid: false, label: '邮箱' },
+  app: { paid: false, label: 'App' },
+  extension: { paid: false, label: '插件' },
+  webhook: { paid: false, label: 'Webhook' },
+  clawbot: { paid: false, label: '微信ClawBot' },
+  cmcc: { paid: false, label: '新消息ClawBot' },
+  qq: { paid: false, label: 'QQ机器人' },
+  cp: { paid: false, label: '企业微信应用' },
+  sms: { paid: true, label: '短信' },
+  voice: { paid: true, label: '语音' },
+}
+
 export function pushConfigStatus() {
   const cfg = readNotify()
   const sched = (cfg && cfg.schedule) || {}
@@ -98,6 +112,7 @@ export function pushConfigStatus() {
     scheduleOn: sched.enabled !== false,
     times,
     channels,
+    channelMeta: CHANNEL_META,
     last: st && st.at ? {
       at: st.at, slot: st.lastSlot || '', ok: st.ok === true,
       sent: st.sent, results: st.results || [],
@@ -119,7 +134,9 @@ export function savePushConfig(payload) {
   }
   // 渠道：数组，保底至少一个或空
   if (Array.isArray(body.channels)) {
-    const allowed = ['wechat', 'mail']
+    // PushPlus 官方渠道枚举（见官方消息接口文档）：
+    //   wechat/app/extension/webhook/clawbot/cmcc/qq/cp/mail 免费；sms/voice 收费
+    const allowed = ['wechat', 'app', 'extension', 'webhook', 'clawbot', 'cmcc', 'qq', 'cp', 'mail', 'sms', 'voice']
     next.channels = body.channels.filter((c) => allowed.indexOf(c) > -1)
   }
   // 总开关

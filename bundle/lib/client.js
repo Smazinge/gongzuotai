@@ -733,6 +733,25 @@ var LUNAR_INFO = [
 
 
     /* ======================= 常量 ======================= */
+    // PushPlus 官方渠道列表（与宿主 CHANNEL_META 对应）；paid 的是收费渠道。
+    const PUSH_CHANNELS = [
+      { id: 'wechat', label: '微信服务号', paid: false },
+      { id: 'mail', label: '邮箱', paid: false },
+      { id: 'app', label: 'App', paid: false },
+      { id: 'extension', label: '插件', paid: false },
+      { id: 'webhook', label: 'Webhook', paid: false },
+      { id: 'clawbot', label: '微信ClawBot', paid: false },
+      { id: 'cmcc', label: '新消息ClawBot', paid: false },
+      { id: 'qq', label: 'QQ机器人', paid: false },
+      { id: 'cp', label: '企业微信应用', paid: false },
+      { id: 'sms', label: '短信', paid: true },
+      { id: 'voice', label: '语音', paid: true },
+    ]
+    const PUSH_CHANNEL_LABEL = {}
+    const PUSH_CHANNEL_PAID = {}
+    PUSH_CHANNELS.forEach(function (c) { PUSH_CHANNEL_LABEL[c.id] = c.label; PUSH_CHANNEL_PAID[c.id] = c.paid })
+
+
     const TYPES = [
       { name: '招聘海报', tab: 'zp', color: '#3b6ef6' },
       { name: '加盟海报', tab: 'jm', color: '#7a5af8' },
@@ -1107,7 +1126,12 @@ var LUNAR_INFO = [
           if (res && res.ok !== false) {
             setPushCfg(res)
             setPushDraft(function (d) { return Object.assign({}, d, { token: '' }) })
-            showToast('推送设置已保存')
+            const paidOn = (res.channels || []).filter(function (c) { return PUSH_CHANNEL_PAID[c] })
+            if (paidOn.length) {
+              showToast('推送设置已保存；含收费渠道：' + paidOn.map(function (c) { return PUSH_CHANNEL_LABEL[c] }).join('、') + '，每次推送会扣 PushPlus 积分')
+            } else {
+              showToast('推送设置已保存')
+            }
           } else showToast('保存失败：' + ((res && res.error) || '未知错误'))
         }).catch(function (e) { setPushSaving(false); showToast('保存失败：' + (e && e.message ? e.message : '网络错误')) })
       }
@@ -1707,12 +1731,18 @@ var LUNAR_INFO = [
         }
         const channelToggle = function (ch) {
           const on = d.channels.indexOf(ch) > -1
-          return toggleChip(ch === 'wechat' ? '微信服务号' : '邮箱', on, function () {
+          const info = PUSH_CHANNELS.filter(function (c) { return c.id === ch })[0] || { label: ch, paid: false }
+          return toggleChip(info.label + (info.paid ? '（收费）' : ''), on, function () {
+            if (!on && info.paid) {
+              const price = ch === 'sms' ? '约 0.1 元/条' : '约 0.3 元/条'
+              const ok = window.confirm('「' + info.label + '」是 PushPlus 收费渠道（' + price + '），\\n每次推送都会从你的 PushPlus 积分里扣费，确定启用？')
+              if (!ok) return
+            }
             const next = on ? d.channels.filter(function (c) { return c !== ch })
               : d.channels.concat([ch])
             if (!next.length) { showToast('至少保留一个渠道'); return }
             setPushDraft(Object.assign({}, d, { channels: next }))
-          })
+          }, false)
         }
         const timeEdit = function (idx, val) {
           const next = d.times.slice()
@@ -1748,24 +1778,33 @@ var LUNAR_INFO = [
             // 状态概览
             h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 12, fontSize: 12.5 } },
               h('span', null, h('i', { className: 'sync-dot ' + (configured && enabled ? 'ok' : configured ? 'warn' : 'bad') }), ' ', configured ? (enabled ? '推送已开启' : '推送已关闭') : '未配置 token'),
-              h('span', null, '渠道：' + (cfg.channels || []).join('、') || '未设置'),
+              h('span', null, '渠道：' + ((cfg.channels || []).map(function (c) { return PUSH_CHANNEL_LABEL[c] || c }).join('、') || '未设置')),
               h('span', null, '定时：' + ((cfg.scheduleOn !== false) ? ((cfg.times || []).join(' / ')) : '已关闭')),
               h('span', null, '上次：' + lastText)),
 
             // token 输入
             h('div', { className: 'f', style: { marginBottom: 10 } },
-              h('label', null, 'PushPlus Token' + (configured ? '（已配置 · 尾号 ' + cfg.tokenTail + '）' : '（未配置）')),
+              h('label', { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
+                h('span', null, 'PushPlus Token' + (configured ? '（已配置 · 尾号 ' + cfg.tokenTail + '）' : '（未配置）')),
+                h('a', { href: 'https://www.pushplus.plus/uc-profile.html', target: '_blank', rel: 'noreferrer', style: { fontSize: 12 } }, '获取 Token（打开 PushPlus 个人中心）'),
+                h('a', { href: 'https://www.pushplus.plus/uc-channel.html', target: '_blank', rel: 'noreferrer', style: { fontSize: 12 } }, '渠道配置（开通短信/邮箱等）')),
               h('input', {
                 type: 'text', value: d.token, maxLength: 64,
                 placeholder: configured ? '留空保持不变，填入新 token 覆盖' : '粘贴 PushPlus 的 32 位 token',
                 onChange: function (e) { setPushDraft(Object.assign({}, d, { token: e.target.value })) }
-              })),
+              }),
+              h('div', { style: { fontSize: 12, color: 'var(--gzt-caption)', marginTop: 6, lineHeight: 1.7 } },
+                '怎么配：① 打开 ',
+                h('a', { href: 'https://www.pushplus.plus/', target: '_blank', rel: 'noreferrer' }, 'pushplus.plus'),
+                ' 注册并登录（微信扫码）→ ② 点「个人中心」→ 页面里的「用户token」复制那串 32 位字符 → ③ 粘到上面保存。',
+                h('br'),
+                '渠道（短信/语音等）要先在 PushPlus 的「个人中心 → 渠道配置」里开通；收费渠道每次推送会扣 PushPlus 积分（短信约 0.1 元/条，语音约 0.3 元/条）。')),
 
             // 渠道
             h('div', { className: 'f', style: { marginBottom: 10 } },
               h('label', null, '推送渠道'),
-              h('div', { className: 'chips', style: { marginTop: 6 } },
-                channelToggle('wechat'), channelToggle('mail'))),
+              h('div', { className: 'chips', style: { marginTop: 6, flexWrap: 'wrap' } },
+                PUSH_CHANNELS.map(function (c) { return channelToggle(c.id) }))),
 
             // 定时
             h('div', { className: 'f', style: { marginBottom: 10 } },
