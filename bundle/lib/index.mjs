@@ -226,6 +226,11 @@ async function pushNotify(payload) {
   if (!token) {
     return { ok: false, code: 'NO_TOKEN', error: '本机还没有 notify.json 或未填 token' }
   }
+  // 总开关在这里统一判：定时推送和手动「推送今日待办」都走这个函数，
+  // 关闭后两条路都不再发送（手动按钮也一样）。
+  if (cfg.enable === false || cfg.enabled === false) {
+    return { ok: false, code: 'DISABLED', error: '推送已关闭，请在「推送设置」里开启' }
+  }
   const channels = Array.isArray(cfg.channels) && cfg.channels.length ? cfg.channels : ['wechat']
   const title = String(payload.title || '工作台提醒')
   const content = String(payload.content || '')
