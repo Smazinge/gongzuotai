@@ -363,26 +363,81 @@ function probeContext(ctx) {
 
 /* ---------- 技能联动：按类型在工作区新开会话并发技能消息 ---------- */
 const LAUNCH_FILE = `${DATA_DIR}/launch-map.json`
-// 内置默认；本机 launch-map.json 可覆盖（不入库）
+// 内置默认：只记「工作区名称 + 技能」，不再写死 UUID——
+// UUID 是每台机器各自生成的，换电脑就变，写死的 ID 必然找不到。
 const DEFAULT_LAUNCH = {
-  加盟海报: { workspaceId: '1d8a5e75-ab6d-494f-8366-96ca06ce79e7', workspace: '住德加盟海报', skill: 'jiameng-haibao' },
-  招聘海报: { workspaceId: 'f6990e85-4e25-4a71-8b96-102ec30f38c0', workspace: '经纪人招聘', skill: 'zhaopin-haibao' },
-  节日节气: { workspaceId: '351612b2-d08d-4426-8838-2cffc7220a38', workspace: '节日节气', skill: 'jieri-jieqi' },
-  活动: { workspaceId: '10dab9b0-ccd3-4284-ae8d-7e6d2025c82b', workspace: '活动海报', skill: 'huodong-haibao' },
+  加盟海报: { workspace: '住德加盟海报', skill: 'jiameng-haibao' },
+  招聘海报: { workspace: '经纪人招聘', skill: 'zhaopin-haibao' },
+  节日节气: { workspace: '节日节气', skill: 'jieri-jieqi' },
+  活动: { workspace: '活动海报', skill: 'huodong-haibao' },
+  活动海报: { workspace: '活动海报', skill: 'huodong-haibao' },
+  爱屿获客海报: { workspace: '爱屿获客海报', skill: 'aiyu-huoke-haibao' },
 }
 function launchMap() {
+  let out = {}
+  for (const k of Object.keys(DEFAULT_LAUNCH)) out[k] = Object.assign({}, DEFAULT_LAUNCH[k])
   try {
-    if (existsSync(LAUNCH_FILE)) return Object.assign({}, DEFAULT_LAUNCH, JSON.parse(readFileSync(LAUNCH_FILE, 'utf8')) || {})
+    if (existsSync(LAUNCH_FILE)) {
+      const local = JSON.parse(readFileSync(LAUNCH_FILE, 'utf8')) || {}
+      for (const k of Object.keys(local)) {
+        const v = local[k]
+        // 本机 launch-map.json 里显式写 null 表示「停用这个类型」，覆盖掉默认
+        if (v === null) { out[k] = null; continue }
+        out[k] = Object.assign({}, out[k] || {}, v)
+      }
+    }
   } catch (_error) {}
-  return DEFAULT_LAUNCH
+  return out
+}
+
+/** 按工作区名称（或路径）在当前机器的注册表里找 ID；找不到返回 null。 */
+function resolveWorkspaceId(ctx, map) {
+  let registry
+  try { registry = ctx.get && ctx.get('workspaceRegistry') } catch (_error) { registry = null }
+  if (!registry || typeof registry.list !== 'function') return { ok: false, code: 'NO_REGISTRY' }
+  let list = []
+  try { list = registry.list() || [] } catch (_error) { list = [] }
+  if (!Array.isArray(list)) list = []
+  const wantName = String((map && map.workspace) || '').trim()
+  const wantPath = String((map && map.path) || '').trim().replace(/\\/g, '/').toLowerCase()
+  for (const w of list) {
+    const title = String(w.title || w.name || '').trim()
+    const wpath = String(w.path || '').replace(/\\/g, '/').toLowerCase()
+    if (wantPath && wpath === wantPath) {
+      return { ok: true, id: w.id || w.workspaceId || '', title }
+    }
+    if (wantName && title === wantName) {
+      return { ok: true, id: w.id || w.workspaceId || '', title }
+    }
+  }
+  return { ok: false, code: 'NOT_FOUND', titles: list.map((w) => String(w.title || w.name || '')).filter(Boolean) }
 }
 
 /** 新开会话 + 发一条"只做准备、不出图"的技能消息。 */
 async function launchSkill(ctx, payload) {
   const type = String((payload && payload.type) || '')
   const map = launchMap()[type]
-  if (!map || !map.workspaceId || !map.skill) {
+  if (!map || !map.skill || (!map.workspace && !map.path && !map.workspaceId)) {
     return { ok: false, error: '类型「' + type + '」还没配置联动工作区，可在 launch-map.json 里加' }
+  }
+  // 按名称在当前机器的注册表里找 ID（换电脑后 UUID 不同，不能写死）
+  let workspaceId = map.workspaceId || ''
+  if (map.workspace || map.path) {
+    const hit = resolveWorkspaceId(ctx, map)
+    if (hit.ok) {
+      workspaceId = hit.id
+    } else if (!workspaceId) {
+      if (hit.code === 'NO_REGISTRY') {
+        return { ok: false, error: '拿不到工作区列表（workspaceRegistry 不可用），无法按名称找到「' + (map.workspace || map.path) + '」' }
+      }
+      return {
+        ok: false,
+        error: '当前机器上没找到工作区「' + (map.workspace || map.path) + '」，请先在 DSH 里建好这个工作区；现有：' + (hit.titles || []).join('、'),
+      }
+    }
+  }
+  if (!workspaceId) {
+    return { ok: false, error: '类型「' + type + '」的工作区 ID 没解析出来' }
   }
   let gateway
   try { gateway = ctx.get && ctx.get('typertGateway') } catch (_error) { gateway = null }
@@ -395,7 +450,7 @@ async function launchSkill(ctx, payload) {
   if (peer && typeof peer === 'object') base.peer = peer
   let created
   try {
-    created = await gateway.invoke({ ...base, method: 'create', args: { request: { workspaceId: map.workspaceId } } })
+    created = await gateway.invoke({ ...base, method: 'create', args: { request: { workspaceId } } })
   } catch (error) {
     return { ok: false, error: '新建会话失败：' + String((error && error.message) || error) }
   }
