@@ -414,7 +414,7 @@ function resolveWorkspaceId(ctx, map) {
 }
 
 /** 新开会话 + 发一条"只做准备、不出图"的技能消息。 */
-async function launchSkill(ctx, payload) {
+async function launchSkill(ctx, payload, requestPeer) {
   const type = String((payload && payload.type) || '')
   const map = launchMap()[type]
   if (!map || !map.skill || (!map.workspace && !map.path && !map.workspaceId)) {
@@ -444,15 +444,22 @@ async function launchSkill(ctx, payload) {
   if (!gateway || typeof gateway.invoke !== 'function') {
     return { ok: false, error: '宿主网关 typertGateway 不可用' }
   }
-  let peer
-  try { const c = ctx.get && ctx.get('connection'); peer = c && c.browserPeer } catch (_error) { peer = null }
-  const base = { namespace: 'session' }
-  if (peer && typeof peer === 'object') base.peer = peer
+  // Remote 调用要求 peer 必填，且 create 端点需要 owner 权限。
+  // HTTP 路由 handler 会收到发起请求的 peer（第三个参数），优先用它；
+  // 否则退回 connection.browserPeer。没有 peer 时明确报错，不再让 gateway 抛底层异常。
+  let peer = requestPeer || null
+  if (!peer) {
+    try { const c = ctx.get && ctx.get('connection'); peer = c && c.browserPeer } catch (_error) { peer = null }
+  }
+  if (!peer || typeof peer !== 'object' || !peer.principal) {
+    return { ok: false, error: '拿不到请求方 peer（会话创建需要它鉴权），请刷新页面后重试' }
+  }
+  const base = { namespace: 'session', peer }
   let created
   try {
     created = await gateway.invoke({ ...base, method: 'create', args: { request: { workspaceId } } })
   } catch (error) {
-    return { ok: false, error: '新建会话失败：' + String((error && error.message) || error) }
+    return { ok: false, error: '新建会话失败：' + String((error && (error.message || error.code) || error)) }
   }
   const sessionId = created && (created.sessionId || (created.value && created.value.sessionId))
   if (!sessionId) return { ok: false, error: '新建会话没返回会话 ID', raw: created }
@@ -649,7 +656,7 @@ export function apply(ctx) {
         scope.webServer.register({
           kind: 'prefix',
           path: '/dsh-gongzuotai',
-          handler: async (req, res) => {
+          handler: async (req, res, peer) => {
             let pathname = ''
             try {
               pathname = new URL(req.url ?? '/', 'http://x').pathname
@@ -689,7 +696,7 @@ export function apply(ctx) {
               try {
                 const raw = await readBody(req)
                 const body = raw === '' ? {} : JSON.parse(raw)
-                const result = await launchSkill(ctx, body)
+                const result = await launchSkill(ctx, body, peer)
                 send(res, 200, result)
               } catch (error) {
                 send(res, 400, { error: String(error && error.message ? error.message : error) })
