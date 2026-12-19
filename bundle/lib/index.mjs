@@ -11,7 +11,7 @@
  * 数据只存本机 `H:\DSH\space\工作台\data.json`，不跨设备同步。
  * 读不到文件时返回空数组，由面板退回浏览器 localStorage。
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -31,11 +31,21 @@ export const name = 'dsh-gongzuotai'
  *   git 仓库根 GIT_ROOT：插件目录或它的上一级存在 .git 时才有；市场/npm 装的通常没有
  */
 const LEGACY_ROOT = 'H:/DSH/space/工作台'
+function copyLegacyData(next) {
+  for (const f of ['data.json', 'notify.json', 'notify-state.json', 'launch-map.json', 'capability-probe.json']) {
+    const s = `${LEGACY_ROOT}/${f}`, d = `${next}/${f}`
+    if (existsSync(s) && !existsSync(d)) { try { copyFileSync(s, d) } catch {} }
+  }
+}
 function pickDataDir() {
   const env = process.env.DSH_GONGZUOTAI_HOME
   if (env && String(env).trim()) return String(env).trim().replace(/\\/g, '/')
-  if (existsSync(LEGACY_ROOT + '/data.json') || existsSync(LEGACY_ROOT + '/notify.json')) return LEGACY_ROOT
-  return join(homedir(), '.dsh', 'gongzuotai').replace(/\\/g, '/')
+  const next = join(homedir(), '.dsh', 'gongzuotai').replace(/\\/g, '/')
+  if (!existsSync(`${next}/data.json`) && (existsSync(`${LEGACY_ROOT}/data.json`) || existsSync(`${LEGACY_ROOT}/notify.json`))) {
+    mkdirSync(next, { recursive: true })
+    copyLegacyData(next)
+  }
+  return next
 }
 const DATA_DIR = pickDataDir()
 const PLUGIN_DIR = dirname(dirname(fileURLToPath(import.meta.url))).replace(/\\/g, '/')
